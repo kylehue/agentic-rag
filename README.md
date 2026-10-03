@@ -31,6 +31,7 @@ https://github.com/user-attachments/assets/6a188067-d639-47d0-8653-211868a2e979
   - [Project Structure](#project-structure)
   - [Design Principles](#design-principles)
   - [Tests](#tests)
+  - [Evaluation](#evaluation)
   - [Extending the Application](#extending-the-application)
     - [Adding Another Plugin](#adding-another-plugin)
     - [Adding Another LLM Provider](#adding-another-llm-provider)
@@ -402,6 +403,55 @@ python -m pytest tests
 ```
 
 It exercises the auth and chat services (against real local SQLite), the plugin lifecycle and the built-in plugins, the ingestion and retrieval pipelines end to end (real local storage with stubbed external calls), chat-scoped retrieval and tools, the LLM strategies, and the RAG agent (tools, the tool-calling loop, streaming, citation parsing, and chat continuity/resume on a checkpointer) with scripted fake LLMs.
+
+## Evaluation
+
+`eval/` measures the **quality**: given real questions with known ground truth, does the system retrieve the right evidence and answer correctly? It reuses the pipeline classes and the same configured models that `app/container.py` wires up (so it scores the system as it runs), but keeps its own storage under `eval/data/work/` and never imports the composition root.
+
+Two real datasets from HuggingFace are used, one per gradeable path:
+
+- **SQuAD** (validation): Wikipedia passages with extractive QA. Ingested one `.txt` per passage. Exercises text retrieval, the answer path, and citations.
+- **Spider TableQA** (validation): table questions with exact ground-truth results. Ingested one `.csv` per table. Exercises the table/SQL path (the agent runs SQL over the CSV) and numeric answer matching.
+
+### What it scores
+
+For every question it grades four things:
+
+- **Retrieval** - does `RagService.retrieve(query, chat)` surface the right source? Recall@5/@10, MRR, and nDCG@5 over the golden source id.
+- **Answer** - is the text correct? SQuAD: exact match and F1 (span-style, short golds) plus an LLM judge for semantic correctness and faithfulness (the honest signal, since the system answers in full sentences). Spider: exact table match, every ground-truth result value must appear in the answer.
+- **Citations** - do the resolved `#[n]` markers point at the right source? Precision/recall/F1 of cited origin ids against the gold, plus a grounded rate.
+- **Ops** - latency, tool rounds, the tool histogram, and how much SQL ran.
+
+Run it:
+
+```bash
+# Smoke test: small corpus, a couple of questions each.
+python -u -m eval.run_eval --squad-passages 4 --spider-questions 5 --squad 2 --spider 2
+
+# Full: 48 SQuAD passages + 40 Spider tables.
+python -u -m eval.run_eval
+```
+
+Ingestion is the slow part (each table triggers an LLM workbook-analysis call, about a minute each). The run is crash-safe and resumable: each question is appended to disk as it is scored, and a re-run skips what is already done, so an OOM or Ctrl-C loses no progress. Results land in `eval/data/work/results/` (a per-question `squad.json` / `spider.json` plus `summary.json`).
+
+### Results (48 SQuAD + 40 Spider)
+
+| Metric | SQuAD | Spider |
+|---|---|---|
+| Retrieval recall@5 / MRR / nDCG@5 | 1.00 / 0.98 / 0.98 | 1.00 / 0.99 / 0.99 |
+| Answer (SQuAD: exact match / judge correct / judge faithful) | 0.00 / 1.00 / 0.88 | 0.85 exact table match |
+| Citation precision / recall / grounded | 0.94 / 0.96 / 0.96 | 0.75 / 0.75 / 0.75 |
+| Avg latency / tool rounds | 74s / 0 (search only) | 131s / 1.4 (47 SQL queries) |
+
+What the numbers mean:
+
+- **Retrieval is effectively perfect** on this corpus. Recall@5 of 1.0 across all 88 questions means the right source always ranks in the top five. The caveats: this is a small corpus (48 passages + 23 tables), so a high recall partly reflects a small search space, and SQuAD spans and the single golden table make the gold unambiguous. It validates that retrieval works; it does not stress it.
+- **The LLM judge is the honest SQuAD answer signal.** Exact match is 0.0 because the system answers in full sentences while SQuAD golds are short spans. The judge says the answers are **100% factually correct** but only **87.5% faithful** - a handful of answers add claims not in the passage.
+- **Spider's real answer accuracy is better than the 0.85 table match.** Of the six misses, two are metric artifacts (a near-identical value, and a name with a special character) and one is a defensible answer where the dataset's gold differs. The two genuine failures are **wrong-table selection**: the agent queried `matches` for a "how many courses" question, and answered an "all players" question from a seven-row `people` table instead of the 41k-row `players` table. That is the one real weakness this eval surfaced.
+- **The agent under-cites SQL answers.** Citation recall is 0.96 on SQuAD but only 0.75 on Spider. The SQL tool registers the table as citable evidence, yet ten of forty answers - seven of them *correct* answers - emit no citation at all. The model cites retrieved text reliably but often omits the marker for values it computed.
+- **Cost.** SQuAD questions are cheap (one search, ~74s); Spider questions are expensive (~131s) because the agent inspects the schema and runs SQL. The per-question latency is dominated by the LLM round-trips, not the retrieval.
+
+The eval is not a production benchmark: it uses a small, hand-serialized corpus and a small LLM judge, and SQuAD exact match is intentionally low. Treat it as a regression signal - re-run it after changes to retrieval, the agent, or the tools, and watch the deltas (especially Spider table selection and citation recall) rather than the absolute values.
 
 ## Extending the Application
 

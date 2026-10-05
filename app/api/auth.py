@@ -1,8 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from app.api_schemas.auth import LoginRequest, RegisterRequest, UserResponse
-from app.container import auth_service
 from app.core.config import settings
+from app.services.auth import AuthService
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
@@ -10,6 +10,13 @@ router = APIRouter(prefix="/auth", tags=["Auth"])
 # logout). HttpOnly so scripts cannot read it; SameSite=Lax so cross-site
 # requests never carry it.
 COOKIE_NAME = "auth_token"
+
+
+def _auth_service(request: Request) -> AuthService:
+    """The shared auth service, from `app.state` (set by the lifespan). A
+    local dependency so this module does not import from the app's
+    dependencies module (which imports `require_user` from here)."""
+    return request.app.state.backbone.auth_service
 
 
 def _set_session_cookie(response: Response, token: str) -> None:
@@ -23,7 +30,10 @@ def _set_session_cookie(response: Response, token: str) -> None:
     )
 
 
-async def require_user(request: Request) -> str:
+async def require_user(
+    request: Request,
+    auth_service: AuthService = Depends(_auth_service),
+) -> str:
     """The authenticated username, from the session cookie.
 
     The single seam between the auth domain and the rest of the API: other
@@ -37,13 +47,20 @@ async def require_user(request: Request) -> str:
 
 
 @router.post("/register", status_code=201)
-async def register(request: RegisterRequest):
+async def register(
+    request: RegisterRequest,
+    auth_service: AuthService = Depends(_auth_service),
+):
     await auth_service.register(request.username, request.password)
     return UserResponse(username=request.username)
 
 
 @router.post("/login")
-async def login(response: Response, request: LoginRequest):
+async def login(
+    response: Response,
+    request: LoginRequest,
+    auth_service: AuthService = Depends(_auth_service),
+):
     token = await auth_service.login(request.username, request.password)
     _set_session_cookie(response, token)
     return UserResponse(username=request.username)

@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { FolderOpen, Menu, Moon, Sun } from "@lucide/vue";
+import { FolderOpen, Menu, Moon, Settings, Sun } from "@lucide/vue";
 import { computed } from "vue";
+import { useConfigStore } from "@/store/config";
 import { useAppStore } from "@/store/app";
 import { shortId } from "@/lib/format";
 import Badge from "./ui/badge.vue";
 import Button from "./ui/button.vue";
 
 const store = useAppStore();
+const config = useConfigStore();
 
 const title = computed(() =>
     store.activeChatId ? `Chat ${shortId(store.activeChatId)}` : "New chat",
@@ -55,6 +57,16 @@ const subtitle = computed(() =>
         >
             <Sun v-if="store.theme === 'dark'" class="h-4 w-4" />
             <Moon v-else class="h-4 w-4" />
+        </Button>
+        <Button
+            variant="ghost"
+            size="icon"
+            class="h-8 w-8 text-muted-foreground hover:text-foreground"
+            aria-label="Settings"
+            data-testid="open-settings"
+            @click="config.open()"
+        >
+            <Settings class="h-4 w-4" />
         </Button>
         <Button
             variant="outline"

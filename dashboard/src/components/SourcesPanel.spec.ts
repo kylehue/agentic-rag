@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import { api } from "@/api/client";
 import { useAppStore } from "@/store/app";
+import { useConfigStore } from "@/store/config";
 import SourcesPanel from "./SourcesPanel.vue";
 import { mount } from "../tests/mount";
 
@@ -153,5 +154,59 @@ describe("SourcesPanel", () => {
     it("shows the empty state", () => {
         const wrapper = mount(SourcesPanel);
         expect(wrapper.text()).toContain("No files yet.");
+    });
+
+    it("shows the ingestion settings (strategy + explanation + API toggle)", async () => {
+        const configStore = useConfigStore();
+        // Pre-load the config store so the ingestion block renders (no API
+        // round-trip needed for this assertion).
+        const fixture = {
+            llm: { model: "gpt-4o", base_url: "https://api.example/v1", api_key: "****" },
+            mcp_servers: [],
+            retrieval_top_k: 5,
+            candidate_pool_size: 50,
+            text_partition_strategy: "fast",
+            unstructured_use_api: false,
+            unstructured_api_key: "****",
+            agent_max_tool_rounds: 24,
+            image_use_llm_description: false,
+            text_embedder_model: "BAAI/bge-small-en-v1.5",
+            image_embedder_model: "Qdrant/clip-ViT-B-32-vision",
+            reranker_model: "Xenova/ms-marco-MiniLM-L-6-v2",
+            embedding_batch_size: 100,
+        };
+        configStore.original = fixture;
+        configStore.chatId = "c1"; // make ensureLoaded a no-op on mount
+        configStore.draft = {
+            llm: { ...fixture.llm },
+            retrievalTopK: fixture.retrieval_top_k,
+            candidatePoolSize: fixture.candidate_pool_size,
+            textPartitionStrategy: fixture.text_partition_strategy,
+            unstructuredUseApi: fixture.unstructured_use_api,
+            unstructuredApiKey: fixture.unstructured_api_key,
+            agentMaxToolRounds: fixture.agent_max_tool_rounds,
+            imageUseLlmDescription: fixture.image_use_llm_description,
+            textEmbedderModel: fixture.text_embedder_model,
+            imageEmbedderModel: fixture.image_embedder_model,
+            rerankerModel: fixture.reranker_model,
+            embeddingBatchSize: fixture.embedding_batch_size,
+            mcpServers: [],
+        };
+        const wrapper = mount(SourcesPanel);
+        await wrapper.vm.$nextTick();
+        // The strategy select + its explanation render.
+        expect(
+            wrapper.find('[data-testid="cfg-strategy"]').exists(),
+        ).toBe(true);
+        expect(
+            wrapper.find('[data-testid="cfg-strategy-desc"]').text(),
+        ).toMatch(/fast/i);
+        // The API toggle + the scoped save button render.
+        expect(
+            wrapper.find('[data-testid="cfg-use-api"]').exists(),
+        ).toBe(true);
+        expect(
+            wrapper.find('[data-testid="cfg-ingest-save"]').exists(),
+        ).toBe(true);
     });
 });

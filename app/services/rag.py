@@ -75,12 +75,15 @@ class RagService:
         # on a worker pool, reporting progress through each job's events. The
         # queue is the generic app/utils JobQueue; the ingest-specific bits
         # (the event names, the per-job bus terminal set, the error event) are
-        # supplied here.
+        # supplied here. Each chat's RagService owns its own queue (bounded by
+        # INGEST_WORKERS), so per-chat ingestion concurrency is isolated.
         self._ingest_queue = JobQueue(
             process_job=self._process_ingest_job,
             events=lambda: EventBus(terminal=INGEST_TERMINAL),
             workers=settings.INGEST_WORKERS,
-            error_event=lambda exc: Event(name=INGEST_ERROR, payload={"error": str(exc)}),
+            error_event=lambda exc: Event(
+                name=INGEST_ERROR, payload={"error": str(exc)}
+            ),
         )
 
     @property

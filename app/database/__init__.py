@@ -4,6 +4,7 @@ from app.database.documents import Document
 from app.database.chats import Chat
 from app.database.users import User
 from app.database.auth_tokens import AuthToken
+from app.database.chat_configs import ChatConfig
 
 # The tables' names, re-exported for call sites. The literals live in each
 # model's __tablename__; these are stable aliases, not second definitions.
@@ -12,10 +13,11 @@ DOCUMENT_METADATA_TABLE_NAME = Document.__tablename__
 USERS_TABLE_NAME = User.__tablename__
 AUTH_TOKENS_TABLE_NAME = AuthToken.__tablename__
 CHATS_TABLE_NAME = Chat.__tablename__
+CHAT_CONFIGS_TABLE_NAME = ChatConfig.__tablename__
 
 # Every model, in display order. Importing them is what registers each table
 # on Base.metadata (and hence what create_tables knows about).
-_MODELS = (Chunk, Document, Chat, User, AuthToken)
+_MODELS = (Chunk, Document, Chat, User, AuthToken, ChatConfig)
 
 
 def agent_table_docs() -> str:
@@ -43,11 +45,13 @@ __all__ = [
     "AUTH_TOKENS_TABLE_NAME",
     "CHATS_TABLE_NAME",
     "CHUNK_TABLE_NAME",
+    "CHAT_CONFIGS_TABLE_NAME",
     "DOCUMENT_METADATA_TABLE_NAME",
     "USERS_TABLE_NAME",
     "Base",
     "AuthToken",
     "Chat",
+    "ChatConfig",
     "Chunk",
     "Document",
     "User",

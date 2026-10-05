@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     FASTEMBED_MODEL: str = "BAAI/bge-small-en-v1.5"
 
     # reranker model (fastembed cross-encoder; re-ranks retrieved chunks)
-    FASTEMBED_RERANK_MODEL: str = "Xenova/ms-marco-MiniLM-L-6-v2"
+    FASTEMBED_RERANK_MODEL: str = "BAAI/bge-reranker-base"
 
     # image embedding models (CLIP, a shared text+image space)
     CLIP_TEXT_MODEL: str = "Qdrant/clip-ViT-B-32-text"
@@ -49,7 +49,7 @@ class Settings(BaseSettings):
     AGENT_MAX_TOOL_ROUNDS: int = 24
     # Final number of chunks a retrieval returns. The retrievers fetch a wider
     # candidate pool and the reranker re-ranks it; this caps the result.
-    RETRIEVAL_TOP_K: int = 5
+    RETRIEVAL_TOP_K: int = 10
     # Where self-hosted (fastembed) models are downloaded and cached.
     MODEL_CACHE_DIR: str = "./.models"
     SQL_LOCAL_STORAGE_DIR: str = "./.storage/sql"

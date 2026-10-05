@@ -28,7 +28,7 @@ export default defineConfig({
             timeout: 90_000,
         },
         {
-            command: `${python} -m uvicorn app.main:app --host 127.0.0.1 --port 8000`,
+            command: `${python} -m uvicorn app.core.main:app --host 127.0.0.1 --port 8000`,
             cwd: backendDir,
             url: "http://127.0.0.1:8000/health/",
             reuseExistingServer: true,

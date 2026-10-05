@@ -536,6 +536,22 @@ export const useAppStore = defineStore("app", () => {
         mobileMenuOpen.value = false;
     }
 
+    // Config changes apply to a chat, so there must be one. If the user is on
+    // the "New chat" screen, mint one and select it (the server creates it on
+    // the next request if not yet registered).
+    async function ensureActiveChat(): Promise<string | null> {
+        if (activeChatId.value) return activeChatId.value;
+        try {
+            const created = await api.createChat();
+            adoptChatId(created.chat_id);
+            await refreshChats();
+            return created.chat_id;
+        } catch (error) {
+            surfaceError(error);
+            return null;
+        }
+    }
+
     async function selectChat(chatId: string): Promise<void> {
         if (chatId === activeChatId.value) return;
         // Switching chats mid-stream drops the partial assistant message
@@ -1247,6 +1263,7 @@ export const useAppStore = defineStore("app", () => {
         toggleTheme,
         refreshChats,
         newChat,
+        ensureActiveChat,
         selectChat,
         loadChatContext,
         requestConfirm,

@@ -27,11 +27,16 @@ class SearchDocumentTool(AgentTool):
                 "query": {
                     "type": "string",
                     "description": (
-                        "A detailed, comprehensive search query optimized for RAG retrieval. "
-                        "Do NOT use vague keywords or a simple restatement of the user's question. "
-                        "Instead, synthesize a descriptive sentence or paragraph containing the exact technical "
-                        "terms, potential synonyms, acronyms, and core semantic concepts likely to be physically "
-                        "written inside the matching document chunks."
+                        "A natural-language search query phrased as a clear, "
+                        "self-contained sentence or short question that "
+                        "states what the user needs. Use the user's own intent "
+                        "and the key entities (names, identifiers, topics) as "
+                        "they would appear in the documents. Do NOT reduce it "
+                        "to a bare list of keywords or a vague restatement. "
+                        "If the user's wording is unclear, you may add a "
+                        "closely related synonym or the obvious alternate "
+                        "spelling of a proper noun, but keep it reading like "
+                        "a sentence a person would type into a search box."
                     ),
                 }
             },

@@ -155,6 +155,7 @@ def test_agent_merges_mcp_tools_on_initialize():
         rag_service=build_rag_service(FakeLLM("ok"), NoopRetriever()),
         tools=[RAG_TOOLSET],
         mcp_client=client,
+        max_tool_rounds=3,
     )
 
     # Before initialize, only the static RAG tools are present.

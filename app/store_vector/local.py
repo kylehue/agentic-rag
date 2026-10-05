@@ -9,20 +9,54 @@ from app.store_vector.base import VectorStorage
 
 
 class LocalVectorStorage(VectorStorage):
-    """Stores chunk IDs and embeddings in local Chroma."""
+    """Stores chunk IDs and embeddings in local Chroma.
+
+    A collection is one vector space. Two constructors:
+    - dir-based (legacy): owns its own ``PersistentClient`` and a single named
+      collection.
+    - client-based: uses a shared ``PersistentClient`` (one Chroma database)
+      and a named collection on it, so many chats can hold distinct
+      collections (one per chat, per model) in the same database.
+    """
 
     def __init__(
         self,
-        storage_dir: str | Path,
         collection_name: str,
+        storage_dir: str | Path | None = None,
+        client: chromadb.ClientAPI | None = None,
     ):
-        self._storage_dir = Path(storage_dir)
-        self._storage_dir.mkdir(parents=True, exist_ok=True)
-        self._client = chromadb.PersistentClient(path=str(self._storage_dir))
+        if client is not None:
+            self._client = client
+        else:
+            if storage_dir is None:
+                raise ValueError("Either storage_dir or client is required.")
+            self._storage_dir = Path(storage_dir)
+            self._storage_dir.mkdir(parents=True, exist_ok=True)
+            self._client = chromadb.PersistentClient(path=str(self._storage_dir))
         self._collection = self._client.get_or_create_collection(
             name=collection_name,
             metadata={"hnsw:space": "cosine"},
         )
+        self._collection_name = collection_name
+
+    @property
+    def collection_name(self) -> str:
+        return self._collection_name
+
+    async def close(self) -> None:
+        # A shared client is owned by whoever created it (the backbone), so
+        # the storage itself holds nothing to release. The legacy dir-based
+        # path owns its client but Chroma has no explicit close; the client is
+        # garbage-collected.
+        pass
+
+    def delete_collection(self) -> None:
+        """Drop this collection from its Chroma client (no-op if absent)."""
+        try:
+            self._client.delete_collection(name=self._collection_name)
+        except Exception:
+            pass
+
 
     async def close(self) -> None:
         pass

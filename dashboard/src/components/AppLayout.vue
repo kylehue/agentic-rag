@@ -4,6 +4,7 @@ import Sidebar from "./Sidebar.vue";
 import ChatView from "./ChatView.vue";
 import SourcesPanel from "./SourcesPanel.vue";
 import CitedChunkDialog from "./CitedChunkDialog.vue";
+import ChatConfigSheet from "./ChatConfigSheet.vue";
 import ConfirmDialog from "./ConfirmDialog.vue";
 import FileChunksDialog from "./FileChunksDialog.vue";
 import FilePreviewDialog from "./FilePreviewDialog.vue";
@@ -56,6 +57,7 @@ const store = useAppStore();
         <CitedChunkDialog />
         <FileChunksDialog />
         <FilePreviewDialog />
+        <ChatConfigSheet />
         <ConfirmDialog />
     </div>
 </template>

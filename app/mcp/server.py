@@ -37,6 +37,18 @@ class McpServer:
         return self._name
 
     @property
+    def url(self) -> str:
+        return self._url
+
+    @property
+    def transport(self) -> str:
+        return self._transport
+
+    @property
+    def headers(self) -> dict[str, str]:
+        return self._headers
+
+    @property
     def connected(self) -> bool:
         return self._session is not None
 
@@ -72,9 +84,26 @@ class McpServer:
 
     async def close(self) -> None:
         if self._stack is not None:
-            await self._stack.aclose()
-        self._stack = None
-        self._session = None
+            try:
+                await self._stack.aclose()
+            except BaseException as exc:
+                # The streamable-HTTP transport opens an anyio task group on
+                # connect. anyio requires the group's cancel scope to exit in
+                # the same task it was entered in, but a per-chat profile is
+                # connected on one request (e.g. a config change) and closed on
+                # another (e.g. the chat delete). Closing from a different task
+                # raises; the underlying httpx client still releases on GC, so
+                # log and continue rather than fail the close.
+                logger.warning(
+                    "MCP server %r close was best-effort (cross-task): %s",
+                    self._name,
+                    exc,
+                )
+            finally:
+                self._stack = None
+                self._session = None
+        else:
+            self._session = None
 
     async def list_tools(self) -> list[ToolInfo]:
         assert self._session is not None, "MCP server is not connected."

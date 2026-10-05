@@ -1,4 +1,5 @@
 import type {
+    ChatConfigResponse,
     ChatCreated,
     ChatInfo,
     ChatMessage,
@@ -8,6 +9,7 @@ import type {
     ListFileChunksResponse,
     ListFilesResponse,
     ListIngestJobsResponse,
+    PipelineConfigUpdate,
     StopResponse,
     UserResponse,
 } from "./types";
@@ -110,6 +112,22 @@ export const api = {
         return request(`/chats/${encodeURIComponent(chatId)}`, {
             method: "DELETE",
         });
+    },
+    // The chat's effective pipeline config (masked: secrets come back as
+    // "****").
+    getChatConfig(chatId: string): Promise<ChatConfigResponse> {
+        return request(`/chats/${encodeURIComponent(chatId)}/config`);
+    },
+    // Apply a partial config change. Only the changed fields need be present
+    // in the body; the server merges them over the current config.
+    updateChatConfig(
+        chatId: string,
+        update: PipelineConfigUpdate,
+    ): Promise<ChatConfigResponse> {
+        return request(
+            `/chats/${encodeURIComponent(chatId)}/config`,
+            jsonInit("PUT", update),
+        );
     },
 
     // --- ingest ---

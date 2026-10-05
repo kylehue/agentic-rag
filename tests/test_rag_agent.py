@@ -54,6 +54,7 @@ def make_chunk(chunk_id: str, plugin: str = "text", text: str = "evidence"):
 
 
 def make_agent(llm, tools=None, retriever=None, **kwargs) -> RagAgentService:
+    kwargs.setdefault("max_tool_rounds", 3)
     return RagAgentService(
         rag_service=build_rag_service(
             llm, retriever if retriever is not None else NoopRetriever()
@@ -338,7 +339,9 @@ def test_delete_chat_removes_the_history_and_the_rag_data(tmp_path):
         sql_storage=sql_storage,
         file_storage=file_storage,
     )
-    agent = RagAgentService(rag_service=rag, tools=[make_tool("search_documents")])
+    agent = RagAgentService(
+        rag_service=rag, tools=[make_tool("search_documents")], max_tool_rounds=3
+    )
 
     async def flow():
         await sql_storage.create_tables()
@@ -378,6 +381,7 @@ def test_delete_chat_with_no_history_on_a_durable_checkpointer(tmp_path):
         rag_service=build_rag_service(FakeLLM("ok"), NoopRetriever()),
         tools=[make_tool("search_documents")],
         checkpoint_dir=str(tmp_path / "ckpts"),
+        max_tool_rounds=3,
     )
 
     async def flow():
@@ -566,7 +570,11 @@ def test_ask_cites_a_table_it_computes_over(tmp_path):
     rag = build_rag_service(
         llm, NoopRetriever(), sql_storage=sql_storage, file_storage=file_storage
     )
-    agent = RagAgentService(rag_service=rag, tools=[PerformSqlToDocumentTool()])
+    agent = RagAgentService(
+        rag_service=rag,
+        tools=[PerformSqlToDocumentTool()],
+        max_tool_rounds=3,
+    )
 
     result = asyncio.run(agent.ask("total?", chat_id="chat-a"))
 
@@ -591,6 +599,7 @@ def test_duplicate_bare_tool_names_are_deduped():
     agent = RagAgentService(
         rag_service=build_rag_service(FakeLLM(), NoopRetriever()),
         tools=[make_tool("dup"), make_tool("dup")],
+        max_tool_rounds=3,
     )
     # The first occurrence wins; the duplicate is dropped, not an error.
     assert [tool.name for tool in agent._tools] == ["dup"]
@@ -672,6 +681,7 @@ def test_agent_accepts_a_toolset_and_uses_its_instructions():
     agent = RagAgentService(
         rag_service=build_rag_service(llm, NoopRetriever()),
         tools=[toolset],
+        max_tool_rounds=3,
     )
 
     asyncio.run(agent.ask("q", chat_id="s1"))
@@ -706,6 +716,7 @@ def test_duplicate_tool_names_across_a_toolset_and_a_bare_tool_are_deduped():
     agent = RagAgentService(
         rag_service=build_rag_service(FakeLLM(), NoopRetriever()),
         tools=[toolset, make_tool("dup")],
+        max_tool_rounds=3,
     )
     # The first occurrence wins; the duplicate is dropped, not an error.
     assert [tool.name for tool in agent._tools] == ["dup"]

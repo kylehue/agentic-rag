@@ -193,3 +193,73 @@ export interface IngestErrorPayload {
     file?: string | null;
     error: string;
 }
+
+// --- per-chat pipeline config ---
+// Mirrors the server's PipelineConfig / PipelineConfigUpdate. The full config
+// is returned (masked) by GET; only the changed fields are sent by PUT.
+
+export interface LlmConfig {
+    model: string;
+    base_url: string;
+    api_key: string;
+}
+
+export interface McpServerConfig {
+    name: string;
+    url: string;
+    transport: string;
+    headers: Record<string, string>;
+}
+
+export interface PipelineConfig {
+    llm: LlmConfig;
+    mcp_servers: McpServerConfig[];
+    retrieval_top_k: number;
+    candidate_pool_size: number;
+    text_partition_strategy: string;
+    unstructured_use_api: boolean;
+    unstructured_api_key: string;
+    agent_max_tool_rounds: number;
+    image_use_llm_description: boolean;
+    text_embedder_model: string;
+    image_embedder_model: string;
+    reranker_model: string;
+    embedding_batch_size: number;
+}
+
+export interface LlmConfigUpdate {
+    model?: string;
+    base_url?: string;
+    api_key?: string;
+}
+
+// A name-keyed MCP server change. Only url/transport/headers are sent when the
+// client actually changed them; masked header values ("****") are preserved
+// server-side. A server absent from the update list is dropped.
+export interface McpServerConfigUpdate {
+    name: string;
+    url?: string;
+    transport?: string;
+    headers?: Record<string, string>;
+}
+
+export interface PipelineConfigUpdate {
+    llm?: LlmConfigUpdate;
+    mcp_servers?: McpServerConfigUpdate[];
+    retrieval_top_k?: number;
+    candidate_pool_size?: number;
+    text_partition_strategy?: string;
+    unstructured_use_api?: boolean;
+    unstructured_api_key?: string;
+    agent_max_tool_rounds?: number;
+    image_use_llm_description?: boolean;
+    text_embedder_model?: string;
+    image_embedder_model?: string;
+    reranker_model?: string;
+    embedding_batch_size?: number;
+}
+
+export interface ChatConfigResponse {
+    chat_id: string;
+    config: PipelineConfig;
+}

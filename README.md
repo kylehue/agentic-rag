@@ -32,6 +32,14 @@ https://github.com/user-attachments/assets/6a188067-d639-47d0-8653-211868a2e979
   - [Design Principles](#design-principles)
   - [Tests](#tests)
   - [Evaluation](#evaluation)
+    - [What it scores](#what-it-scores)
+    - [Results (48 SQuAD + 40 Spider)](#results-48-squad--40-spider)
+  - [Per-Chat Profiles](#per-chat-profiles)
+    - [What a profile owns](#what-a-profile-owns)
+    - [What profiles share (the backbone)](#what-profiles-share-the-backbone)
+    - [The API surface](#the-api-surface)
+    - [The config](#the-config)
+    - [Persistence](#persistence)
   - [Extending the Application](#extending-the-application)
     - [Adding Another Plugin](#adding-another-plugin)
     - [Adding Another LLM Provider](#adding-another-llm-provider)
@@ -52,7 +60,6 @@ https://github.com/user-attachments/assets/6a188067-d639-47d0-8653-211868a2e979
 ### Requirements
 
 - Python 3.11+
-- The LLM API key depends on what LLM you choose in the composition root (`container.py`).
 - The configured LLM must support **tool calling** and **vision**. The answer agent is tool-driven (search, table schemas, and SQL all run as tool calls), and vision is used to read images (image descriptions and the `view_images` tool).
 - Optionally, an Unstructured API key, if you partition documents through the hosted Unstructured API. For local partitioning, Unstructured's system dependencies are needed (poppler-utils, tesseract-ocr, libreoffice, libmagic1).
 
@@ -74,7 +81,7 @@ Add this too if you use the hosted Unstructured API:
 UNSTRUCTURED_API_KEY=your-unstructured-key
 ```
 
-`app/core/config.py` is the source of truth for all settings: model names, storage paths, the retrieval size, and the list of MCP servers. While `app/container.py` is the source of the entire pipeline's composition.
+`app/core/config.py` is the source of truth for all settings: model names, storage paths, the retrieval size, and the list of MCP servers. `app/core/container.py` builds the pipeline (a shared backbone plus a per-chat profile), and `app/core/main.py` is the FastAPI app factory.
 
 ### Start the Application
 
@@ -153,7 +160,7 @@ flowchart TD
     A3 --> O[/Answer/]
 ```
 
-All of these pieces are composed and connected in `app/container.py`, the composition root. It builds the concrete collaborators (the LLM, the text and image embedders, the storages, the retrievers, the reranker, and the plugins) and wires them into the services: `RagService` (ingestion, retrieval, and the background ingest queue), `AuthService` and `ChatService`, and `RagAgentService` (the agent over the RAG service, with its tools and checkpointer). The API layer only talks to those services, never to the collaborators directly. `container.py` also owns the FastAPI lifespan, which creates the schema, connects any MCP servers, opens the agent's checkpoint database, and starts the ingest workers on boot, then tears them all down on shutdown.
+All of these pieces are composed and connected in `app/core/`, the composition layer. `container.py` builds two things with different lifetimes: a **backbone** (the storages, the auth and chat services, the shared agent checkpointer, and a cache of heavy model instances) that is built once and shared, and a **per-chat profile** built by `build_profile` from a chat's pipeline config (its LLM, plugins, retrievers, `RagService`, `McpClient`, and `RagAgentService`, plus its own per-chat Chroma collections). `profiles.py` owns the per-chat profile cache: it resolves a chat's profile on demand, persists each chat's config, and swaps it when a client reconfigures the chat. `main.py` is the FastAPI app factory: its lifespan creates the schema, and the API layer resolves a request's chat to its profile through `app/dependencies.py` instead of importing a fixed service, so it always runs on that chat's current profile. The API never talks to the collaborators directly.
 
 ### Ingestion Pipeline
 
@@ -359,9 +366,10 @@ The code lives under `app/`, grouped by concern:
 
 - `agent/` - The agent engine, decoupled from RAG: the orchestration graph, the run's event trace, and the message/stream helpers that run a tool-calling LLM and project its steps.
 - `agent_tools/` - The RAG tools, one module each, plus the `rag_toolset` that groups them and the MCP adapter.
-- `api/` - FastAPI routes, split by domain: auth, chats, health, rag (ingest / retrieve / files), and rag_agent (answer).
+- `api/` - FastAPI routes, split by domain: auth, chats, health, rag (ingest / retrieve / files), rag_agent (answer), and config (the per-chat pipeline settings).
 - `api_schemas/` - Pydantic models used only at the API boundary, kept separate from internal models.
-- `core/` - `config.py` (all settings) and `exceptions.py` (HTTP error handlers).
+- `core/` - The composition layer: `config.py` (all settings), `exceptions.py` (HTTP error handlers), `container.py` (the backbone and the per-chat profile builder), `profiles.py` (the per-chat profile cache + config persistence), and `main.py` (the FastAPI app factory).
+- `dependencies.py` - The API's seam to the per-chat pipeline: resolves a request's chat to its profile.
 - `database/` - One SQLAlchemy model per table; the source of truth for the schema.
 - `embedders/` - Text and image embedding providers (fastembed, CLIP, Gemini).
 - `errors/` - Domain-specific errors, mapped to HTTP status codes.
@@ -378,7 +386,6 @@ The code lives under `app/`, grouped by concern:
 - `store_sql/` - SQL storage (local: SQLite in `.storage/sql`).
 - `store_vector/` - Vector storage (local: Chroma in `.storage/vector`).
 - `utils/` - Generic building blocks: events (`EventBus`), queue (`JobQueue`), ranking (RRF), and prompt templates.
-- `container.py` - The composition root: builds the providers, storages, and plugins, composes the services, and owns the FastAPI lifespan.
 
 ## Design Principles
 
@@ -406,7 +413,7 @@ It exercises the auth and chat services (against real local SQLite), the plugin 
 
 ## Evaluation
 
-`eval/` measures the **quality**: given real questions with known ground truth, does the system retrieve the right evidence and answer correctly? It reuses the pipeline classes and the same configured models that `app/container.py` wires up (so it scores the system as it runs), but keeps its own storage under `eval/data/work/` and never imports the composition root.
+`eval/` measures the **quality**: given real questions with known ground truth, does the system retrieve the right evidence and answer correctly? It reuses the pipeline classes and the same configured models that `app/core/container.py` wires up (so it scores the system as it runs), but keeps its own storage under `eval/data/work/` and never imports the composition root.
 
 Two real datasets from HuggingFace are used, one per gradeable path:
 
@@ -453,9 +460,61 @@ What the numbers mean:
 
 The eval is not a production benchmark: it uses a small, hand-serialized corpus and a small LLM judge, and SQuAD exact match is intentionally low. Treat it as a regression signal - re-run it after changes to retrieval, the agent, or the tools, and watch the deltas (especially Spider table selection and citation recall) rather than the absolute values.
 
+## Per-Chat Profiles
+
+Each chat runs on its own **profile**: a `RagService` + `RagAgentService` + `McpClient` built from that chat's pipeline config. This is what lets clients change the LLM, MCP servers, retrieval `top_k`, and other knobs per chat, at runtime, without restarting the server.
+
+### What a profile owns
+
+- Per-chat Chroma collections (`<chat>_text`, `<chat>_image`), so different chats can use different embedder models in the same database.
+- The chat's `RagService` (ingestion + retrieval), `RagAgentService` (tools + MCP + its conversation thread), and `McpClient` (one MCP connection per configured server).
+- The chat's ingest queue (per-chat `JobQueue`, bounded by `INGEST_WORKERS`).
+
+### What profiles share (the backbone)
+
+- The storages: file, SQL, and the Chroma client (the database).
+- `AuthService` and `ChatService`.
+- One agent checkpointer (`SharedCheckpointer`): every profile's `RagAgentService` runs on it, keyed by `thread_id = chat_id`.
+- A cache of heavy model instances, keyed by `(type, model)` so chats that use the same embedder/reranker share one loaded model.
+
+### The API surface
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/chats/{chat_id}/config` | The chat's effective pipeline config (secrets masked). |
+| PUT | `/chats/{chat_id}/config` | Apply a partial config change (LLM, MCP servers, `top_k`, etc.), build and swap the profile, persist. |
+
+All other RAG endpoints (`/rag/ingest`, `/rag/answer`, `/chats/{id}/messages`, etc.) resolve the request's chat to its profile automatically (via `app/dependencies.py`'s `resolve_profile`), so a client reconfigured the chat and it takes effect on the next request.
+
+The dashboard exposes these as a **Settings** sheet (the gear icon in the chat header): it reads the chat's effective config, lets you edit the LLM, MCP servers, retrieval sizes, partition strategy, agent rounds, and model names, and sends back only the changed fields. The server reconfigures the profile and persists it; a "Reset" button restores the last-saved values, and the embedder-lock conflict (409) is shown inline.
+
+The dashboard UX notes:
+- The LLM model field is free-form (any model on the OpenAI-compatible endpoint) with a datalist of common suggestions; the text embedder, image embedder, and reranker are **dropdowns** constrained to the models fastembed can load.
+- The text partition strategy dropdown shows a short explanation of each option (`fast` / `hi_res` / `ocr_only`) below the field.
+- The embedder and reranker dropdowns are **disabled with a visible lock note** once the chat has ingested files (the collection is homogeneous, so switching would corrupt retrieval). The Unstructured API key stays editable (it affects future ingestion, not stored vectors).
+- The ingestion settings (strategy + Unstructured API) are also surfaced in the **Sources panel**, so you can tune partitioning right where you upload files; it shares the same config store as the settings sheet, so both stay consistent. Saving there applies to future files only.
+
+### The config
+
+`PipelineConfig` (in `app/api_schemas/config.py`) is the full effective pipeline. Every field is optional when updating (`PipelineConfigUpdate`): the provided ones overlay the chat's current config, and the rest keep their values. Missing fields on a fresh chat fall back to the server defaults (from `Settings`).
+
+The text and image embedder models are **locked** per chat after its first ingest: changing them would leave the collection with mixed-vector-space data. A change then returns a 409 (`ConfigConflictError`); change them only before any ingestion, or delete the chat and start over.
+
+### Persistence
+
+A chat's effective config is stored in `__chat_configs__` (one row per chat, keyed by `chat_id`). It is written on first profile resolution (a fresh chat's server defaults are persisted) and on every `PUT`. On restart, `get_or_create` reads the persisted config and rebuilds the profile, so the chat's settings survive.
+
+### Tuning retrieval
+
+The pipeline is a hybrid (dense + lexical) that fuses with RRF, then a cross-encoder **reranker** re-orders the candidate pool, then the top `retrieval_top_k` are kept. A useful mental model when a chunk "should be found" but isn't:
+
+- The dense and lexical legs usually surface the right chunk. The reranker is what can overturn the fusion order. For long, keyword-dense chunks (e.g. a table chunk carrying a 100-row sample), the cross-encoder's relevance scores are often nearly tied, so a long, keyword-stuffed query can push the right chunk just below the `top_k` cutoff.
+- Two levers help: (1) keep the query natural-language rather than a bag of keywords, and (2) raise `retrieval_top_k` (and/or `candidate_pool_size`) if the corpus is large and you want a wider final answer set. Both are per-chat and editable in the dashboard.
+- If the correct chunk is missing entirely (not just mis-ranked), check the leg it should have come from: the dense leg needs the chunk in the right per-chat Chroma collection (embedder locked after ingest), and the lexical leg needs the query terms to match the FTS index (a stopword-heavy query can still match on the discriminating terms).
+
 ## Extending the Application
 
-The system is built so that each concern sits behind a small interface, and `app/container.py` is the one place that wires the concrete implementations together. Extending it usually means adding a new implementation of one of those interfaces and registering it in the container. The services, plugins, and API do not change, so an extension is isolated to a single seam. The common extension points:
+The system is built so that each concern sits behind a small interface, and `app/core/container.py` is the one place that wires the concrete implementations together. Extending it usually means adding a new implementation of one of those interfaces and registering it in the container. The services, plugins, and API do not change, so an extension is isolated to a single seam. The common extension points:
 
 ### Adding Another Plugin
 
@@ -465,7 +524,7 @@ A plugin is how the system learns a new document type: a new file extension, or 
 2. Give it a unique `name` and implement `accepts(context)`. This is the only gate: the registry offers a file to `on_ingestion_process` just when `accepts` returns true, so you never self-gate inside the method. Several plugins can accept the same file, and all of them run.
 3. Override `on_ingestion_process(context, runtime)` to parse the file and return a list of `IngestedChunk`s. Set `plugin=self.name` on every chunk so retrieval can route it back to you. If the file contains embedded content (tables, images, ...), call `runtime.emit_file(...)` to hand it off to the plugins that accept it. Return the chunks; the service embeds and stores them.
 4. Optionally override `on_retrieval_finalize(chunk, context, runtime)` for query-aware enrichment: return a replacement `RetrievedChunk` for chunks you produced (where `chunk.plugin == self.name`), or `None` to leave them alone.
-5. Register it in the `plugins` list in `app/container.py`, next to `TextPlugin`, `TablePlugin`, and `ImagePlugin`.
+5. Register it in the `plugins` list in `build_profile` (in `app/core/container.py`), next to `TextPlugin`, `TablePlugin`, and `ImagePlugin`.
 
 From there it takes part in the whole pipeline automatically: it is offered matching files, its chunks are embedded and stored, and its retrieval hook runs over the results.
 
@@ -475,7 +534,7 @@ The LLM sits behind `LLMProvider` (`app/llm/base.py`). To add one, for example a
 
 1. Subclass `LLMProvider` and implement the one raw primitive, `stream_complete(...)` (a token-level stream of `RawDelta`s: text pieces and whole tool calls). The base class builds `complete`, `answer`, `chat` (tool calling), and `structured` (JSON-schema output) on top of it, so you only handle the raw stream.
 2. Map the provider-neutral `CompletionOptions` (`temperature`, `max_output_tokens`, `reasoning`) to your model's native parameters.
-3. Construct it in `app/container.py` and pass it to `RagService` (and to any plugin that wants a dedicated model, like the image plugin).
+3. Wire it into the profile: in `build_profile` (in `app/core/container.py`) construct it and pass it to `RagService` (and to any plugin that wants a dedicated model, like the image plugin). For a different OpenAI-compatible endpoint or model, no new provider class is needed: the pipeline config's `llm` block (`model`, `base_url`, `api_key`) selects it.
 
 There is no fallback logic. The provider assumes the model natively supports tool calling, structured outputs, and vision, and any error propagates to the caller.
 
@@ -484,7 +543,7 @@ There is no fallback logic. The provider assumes the model natively supports too
 Embedders sit behind `TextEmbedder` and `ImageEmbedder` in `app/embedders/base.py`. A text embedder implements `embed_text`; an image embedder is a `TextEmbedder` that also implements `embed_images` in a shared space, so a text query can match image chunks.
 
 1. Add the implementation under `app/embedders/`.
-2. Swap it in `app/container.py`: give the new text embedder to `RagService` (it flows into the text-vector retriever), and a new image embedder to the image-vector retriever.
+2. Swap it in `build_profile` (in `app/core/container.py`): give the new text embedder to `RagService` (it flows into the text-vector retriever), and a new image embedder to the image-vector retriever. Note the embedder model is per-chat config, and once a chat has ingested chunks its embedder is locked (the collection is homogeneous), so changing it applies to fresh chats.
 
 The retrieval and ingestion logic does not change; it only calls the embedder through the interface.
 
@@ -493,7 +552,7 @@ The retrieval and ingestion logic does not change; it only calls the embedder th
 Retrievers sit behind the `Retriever` interface (`app/retrievers/base.py`), with a single method, `retrieve(user_query, where=None)`.
 
 1. Add the implementation under `app/retrievers/`. Return ranked results, and use `where` to bound them to a chat.
-2. Add it to the `retrievers` list of the `HybridRetriever` in `app/container.py`. The hybrid runs them concurrently and merges their rankings with RRF, so a new strategy just adds another ranking to the fusion.
+2. Add it to the `retrievers` list of the `HybridRetriever` in `build_profile` (in `app/core/container.py`). The hybrid runs them concurrently and merges their rankings with RRF, so a new strategy just adds another ranking to the fusion.
 
 This is how you add, say, a metadata-only or keyword-weighted retriever without touching the answer path.
 
@@ -502,7 +561,7 @@ This is how you add, say, a metadata-only or keyword-weighted retriever without 
 The agent's tools are `AgentTool` subclasses in `app/agent_tools/`, one module each. They are read-only lookups over the RAG system.
 
 1. Add a module in `app/agent_tools/` with an `AgentTool` subclass: a `name`, a `description` (describing only this tool), `parameters` (the JSON schema the model sees), and `create_executor(rag_service, context)`, which returns the async function that runs the tool.
-2. Register it in `app/container.py` by adding it to the `tools=[...]` list passed to `RagAgentService`, like the other collaborators. Add it as a bare tool, or group it into an `AgentToolset` when it should carry a block of cross-tool instructions in the prompt (the existing RAG tools are grouped this way in `RAG_TOOLSET`).
+2. Register it in `app/core/container.py` by adding it to the `tools=[...]` list passed to `RagAgentService`, like the other collaborators. Add it as a bare tool, or group it into an `AgentToolset` when it should carry a block of cross-tool instructions in the prompt (the existing RAG tools are grouped this way in `RAG_TOOLSET`).
 
 Because the system prompt's tools section is generated from that list, the model sees the new tool and its spec automatically. If the tool surfaces chunks, register its results in the per-run evidence index so they carry citation numbers.
 
@@ -511,7 +570,7 @@ Because the system prompt's tools section is generated from that list, the model
 The three stores sit behind the `FileStorage`, `SqlStorage`, and `VectorStorage` interfaces, with the local implementations under `app/store_file`, `app/store_sql`, and `app/store_vector`. To move to a different backend:
 
 1. Implement the matching interface (for example a PostgreSQL-backed `SqlStorage`, an S3-backed `FileStorage`, or another `VectorStorage`).
-2. Construct it in `app/container.py` in place of the local one, and (for SQL) apply your schema via `create_tables()`.
+2. Construct it in `app/core/container.py` in place of the local one, and (for SQL) apply your schema via `create_tables()`.
 
 The services and plugins only talk to the interfaces, so they stay unchanged. For example:
 

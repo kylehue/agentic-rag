@@ -3,6 +3,7 @@ from fastapi.responses import JSONResponse
 
 from app.errors.auth import AuthError, UserExistsError
 from app.errors.chat import ChatForbiddenError, ChatNotFoundError
+from app.errors.config import ConfigConflictError, ConfigError
 from app.errors.document import DocumentNotFoundError, InvalidDocumentError
 
 
@@ -74,6 +75,30 @@ def register_exception_handlers(app: FastAPI):
     ):
         return JSONResponse(
             status_code=403,
+            content={
+                "detail": str(exc),
+            },
+        )
+
+    @app.exception_handler(ConfigConflictError)
+    async def config_conflict_handler(
+        request: Request,
+        exc: ConfigConflictError,
+    ):
+        return JSONResponse(
+            status_code=409,
+            content={
+                "detail": str(exc),
+            },
+        )
+
+    @app.exception_handler(ConfigError)
+    async def config_error_handler(
+        request: Request,
+        exc: ConfigError,
+    ):
+        return JSONResponse(
+            status_code=400,
             content={
                 "detail": str(exc),
             },

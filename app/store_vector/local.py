@@ -57,10 +57,6 @@ class LocalVectorStorage(VectorStorage):
         except Exception:
             pass
 
-
-    async def close(self) -> None:
-        pass
-
     async def add(
         self,
         ids: Sequence[str],
@@ -74,12 +70,9 @@ class LocalVectorStorage(VectorStorage):
         if metadatas is not None and len(metadatas) != len(ids):
             raise ValueError("ids and metadatas must have the same length")
 
-        # Delete first so re-indexing an existing ID also removes legacy Chroma
-        # documents and metadata from versions that stored chunk payloads here.
         vectors: list[Sequence[float] | Sequence[int]] = [
             list(embedding) for embedding in embeddings
         ]
-        await asyncio.to_thread(self._collection.delete, ids=list(ids))
         await asyncio.to_thread(
             self._collection.upsert,
             ids=list(ids),

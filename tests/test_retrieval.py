@@ -320,3 +320,22 @@ def test_sparse_retriever_applies_the_where_condition_in_the_real_fts_search(
     assert [chunk.chunk_id for chunk in scoped] == ["c1"]
     assert {chunk.chat_id for chunk in scoped} == {"chat-a"}
     assert {chunk.chunk_id for chunk in unscoped} == {"c1", "c2"}
+
+
+def test_hybrid_survives_one_failing_leg():
+    from app.retrievers.hybrid import HybridRetriever
+
+    class Works(Retriever):
+        async def retrieve(self, user_query, where=None):
+            return [RetrievedTextChunk(chunk_id="c", source_id="s", origin_source_id="s",
+                                       plugin="text", score=1.0, text="t")]
+
+    class Breaks(Retriever):
+        async def retrieve(self, user_query, where=None):
+            raise RuntimeError("image model unavailable")
+
+    chunks = asyncio.run(HybridRetriever([Works(), Breaks()], top_k=5).retrieve("q"))
+    assert [c.chunk_id for c in chunks] == ["c"]
+
+    with pytest.raises(RuntimeError):
+        asyncio.run(HybridRetriever([Breaks(), Breaks()], top_k=5).retrieve("q"))

@@ -158,6 +158,18 @@ class SharedCheckpointer(BaseCheckpointSaver):
     ) -> Any:
         raise NotImplementedError("Use aput; the shared checkpointer is async.")
 
+    async def alist(
+        self,
+        config: Any,
+        *,
+        filter: dict[str, Any] | None = None,
+        before: Any | None = None,
+        limit: int | None = None,
+    ) -> Any:
+        saver = await self._get()
+        async for item in saver.alist(config, filter=filter, before=before, limit=limit):
+            yield item
+
     def list(
         self,
         config: Any,
@@ -166,7 +178,7 @@ class SharedCheckpointer(BaseCheckpointSaver):
         before: Any | None = None,
         limit: int | None = None,
     ) -> Any:
-        raise NotImplementedError("The shared checkpointer is async; list is unused.")
+        raise NotImplementedError("Use alist; the shared checkpointer is async.")
 
     async def close(self) -> None:
         """Close the backing connection. Safe to call from both a profile's

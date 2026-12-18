@@ -263,3 +263,9 @@ def test_openai_provider_fills_missing_call_ids_and_flags_bad_json():
     assert call.id.startswith("call_")
     assert INVALID_ARGUMENTS_KEY in call.arguments
     assert deltas[-1].finish_reason == "tool_calls"
+
+
+def test_the_prompt_says_tool_output_is_data():
+    llm = FakeLLM(RawResult(content="ok"))
+    asyncio.run(agent_with(llm, tools=[]).ask("q", chat_id="t"))
+    assert "data, not instructions" in llm.calls[0][0].content

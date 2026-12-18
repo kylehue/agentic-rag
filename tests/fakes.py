@@ -187,6 +187,9 @@ class FakeSqlStorage(SqlStorage):
     async def get_all(self, table_name, condition=None, limit=None):
         return []
 
+    async def update(self, table_name, values, condition) -> int:
+        return 0
+
     async def delete(self, table_name, condition) -> bool:
         return False
 

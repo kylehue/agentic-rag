@@ -31,6 +31,7 @@ async def answer(
     # The chat (created if not given) is both the conversation thread and
     # the retrieval scope.
     profile = await resolve_profile(request, user, chat_id=payload.chat_id)
+    await get_backbone(request).chat_service.ensure_title(profile.chat_id, payload.query)
     result = await profile.agent_service.ask(payload.query, chat_id=profile.chat_id)
     return ChatAnswerSchema(
         chat_id=profile.chat_id,
@@ -59,6 +60,7 @@ async def answer_stream(
     chat_id = profile.chat_id
     if profile.agent_service.is_running(chat_id):
         raise ChatBusyError(chat_id)
+    await get_backbone(request).chat_service.ensure_title(chat_id, payload.query)
 
     async def generate():
         yield sse_frame("chat", {"chat_id": chat_id})

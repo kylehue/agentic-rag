@@ -60,6 +60,16 @@ class SqlStorage(ABC):
         """Get rows matching the condition."""
 
     @abstractmethod
+    async def update(
+        self,
+        table_name: str,
+        values: dict[str, Any],
+        condition: ConditionBuilder,
+    ) -> int:
+        """Set `values` on the rows matching the condition. Returns how many
+        rows changed."""
+
+    @abstractmethod
     async def delete(
         self,
         table_name: str,

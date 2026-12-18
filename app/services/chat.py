@@ -6,6 +6,17 @@ from app.errors.chat import ChatForbiddenError, ChatNotFoundError
 from app.store_sql.base import SqlStorage
 
 
+MAX_TITLE_LENGTH = 80
+
+
+def normalize_title(text: str) -> str:
+    """One line, collapsed whitespace, at most MAX_TITLE_LENGTH characters."""
+    title = " ".join(text.split())
+    if len(title) > MAX_TITLE_LENGTH:
+        title = title[: MAX_TITLE_LENGTH - 1].rstrip() + "…"
+    return title
+
+
 class ChatService:
     """User chats.
 
@@ -38,6 +49,20 @@ class ChatService:
             CHATS_TABLE_NAME,
             condition=lambda t: t.c.chat_id == chat_id,
         )
+
+    async def set_title(self, chat_id: str, title: str) -> None:
+        await self._sql_storage.update(
+            CHATS_TABLE_NAME,
+            {"title": normalize_title(title)},
+            condition=lambda t: t.c.chat_id == chat_id,
+        )
+
+    async def ensure_title(self, chat_id: str, question: str) -> None:
+        """Title a chat after its first question (a chat that already has a
+        title, or was renamed, keeps it)."""
+        chat = await self.username_row(chat_id)
+        if chat is not None and not chat.get("title"):
+            await self.set_title(chat_id, question)
 
     async def get_or_create(self, username: str, chat_id: str | None = None) -> str:
         """The chat id to use: the given one (verified as this user's) or a
@@ -88,6 +113,7 @@ class ChatService:
             {
                 "chat_id": chat["chat_id"],
                 "created_at": chat["created_at"],
+                "title": chat.get("title"),
                 "sources": by_chat.get(chat["chat_id"], []),
             }
             for chat in chats

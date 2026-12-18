@@ -99,6 +99,17 @@ export function relativeDate(
     });
 }
 
+// A chat's display name: its title, or a short id until it has one.
+export function chatLabel(chat: { chat_id: string; title?: string | null }): string {
+    return chat.title?.trim() || `Chat ${shortId(chat.chat_id)}`;
+}
+
+// Mirrors the server's normalize_title: one line, at most 80 characters.
+export function titleFrom(text: string): string {
+    const title = text.split(/\s+/).filter(Boolean).join(" ");
+    return title.length > 80 ? `${title.slice(0, 79).trimEnd()}…` : title;
+}
+
 // Zero-byte sizes render as an empty string on purpose; values under 10
 // units get one decimal.
 export function byteSize(bytes: number): string {

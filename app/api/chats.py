@@ -1,7 +1,7 @@
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.api.auth import require_user
-from app.api_schemas.chat import ChatCreated, ChatInfo, ChatMessage
+from app.api_schemas.chat import ChatCreated, ChatInfo, ChatMessage, ChatRename
 from app.core.container import Profile
 from app.dependencies import get_backbone, get_registry, resolve_profile
 from app.errors.chat import ChatForbiddenError, ChatNotFoundError
@@ -24,6 +24,23 @@ async def create_chat(request: Request, user: str = Depends(require_user)):
     backbone = get_backbone(request)
     chat_id = await backbone.chat_service.create(user)
     return ChatCreated(chat_id=chat_id)
+
+
+@router.patch("/{chat_id}", response_model=ChatInfo)
+async def rename_chat(
+    chat_id: str,
+    body: ChatRename,
+    request: Request,
+    user: str = Depends(require_user),
+):
+    """Rename a chat."""
+    chat_service = get_backbone(request).chat_service
+    await chat_service.get_or_create(user, chat_id)  # 404 / 403
+    if not body.title.strip():
+        raise HTTPException(status_code=422, detail="The title can't be blank.")
+    await chat_service.set_title(chat_id, body.title)
+    chat = next(c for c in await chat_service.list_chats(user) if c["chat_id"] == chat_id)
+    return ChatInfo(**chat)
 
 
 @router.get(

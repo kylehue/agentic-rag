@@ -8,6 +8,8 @@ export interface UserResponse {
 export interface ChatInfo {
     chat_id: string;
     created_at: number;
+    // The first question, or the name the user gave the chat.
+    title?: string | null;
     // Origin source ids ingested into this chat.
     sources: string[];
 }

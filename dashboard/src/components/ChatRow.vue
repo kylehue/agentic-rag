@@ -2,7 +2,7 @@
 import { Trash2 } from "@lucide/vue";
 import { computed } from "vue";
 import type { ChatInfo } from "@/api/types";
-import { relativeDate, shortId } from "@/lib/format";
+import { chatLabel, relativeDate } from "@/lib/format";
 import Button from "./ui/button.vue";
 
 const props = defineProps<{
@@ -15,7 +15,7 @@ const emit = defineEmits<{
     delete: [];
 }>();
 
-const label = computed(() => `Chat ${shortId(props.chat.chat_id)}`);
+const label = computed(() => chatLabel(props.chat));
 const date = computed(() => relativeDate(props.chat.created_at));
 </script>
 

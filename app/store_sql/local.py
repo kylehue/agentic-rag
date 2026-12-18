@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 from typing import Any
 
-from sqlalchemy import MetaData, Table, delete, event, select, text
+from sqlalchemy import MetaData, Table, delete, event, select, text, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import NoSuchTableError
 from sqlalchemy.ext.asyncio import (
@@ -356,6 +356,22 @@ class LocalSqlStorage(SqlStorage):
             result = await session.execute(statement)
 
             return [dict(row) for row in result.mappings()]
+
+    async def update(
+        self,
+        table_name: str,
+        values: dict[str, Any],
+        condition: ConditionBuilder,
+    ) -> int:
+        table = await self.get_table(table_name)
+        unknown = set(values) - {column.name for column in table.columns}
+        if unknown:
+            raise ValueError(f"Unknown columns: {sorted(unknown)}")
+        statement = update(table).where(condition(table)).values(**values)
+        async with self._session_factory() as session:
+            async with session.begin():
+                result = await session.execute(statement)
+                return result.rowcount or 0
 
     async def delete(
         self,

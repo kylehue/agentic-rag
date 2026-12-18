@@ -27,6 +27,7 @@ import {
     type ThemePref,
 } from "@/lib/theme";
 import { safeGet, safeRemove, safeSet } from "@/lib/storage";
+import { titleFrom } from "@/lib/format";
 import { toast } from "@/components/ui/use-toast";
 
 export const PERSISTED = {
@@ -660,6 +661,18 @@ export const useAppStore = defineStore("app", () => {
         if (action) await action();
     }
 
+    // Returns null on success, or the error detail.
+    async function renameChat(chatId: string, title: string): Promise<string | null> {
+        try {
+            const renamed = await api.renameChat(chatId, title);
+            const chat = chats.value.find((c) => c.chat_id === chatId);
+            if (chat) chat.title = renamed.title;
+            return null;
+        } catch (error) {
+            return errorDetail(error);
+        }
+    }
+
     async function deleteChat(chatId: string): Promise<void> {
         if (activeChatId.value === chatId) {
             // Close the answer and ingest streams first; the server stops
@@ -836,8 +849,15 @@ export const useAppStore = defineStore("app", () => {
                         const data = frame.data as IngestChatPayload;
                         // Only adopt the chat if the user is still where they
                         // asked (the "New chat" screen, or the same chat).
-                        if (data?.chat_id && activeChatId.value === chatAtStart)
+                        if (data?.chat_id && activeChatId.value === chatAtStart) {
                             adoptChatId(data.chat_id);
+                            // The server titles a chat after its first
+                            // question; show that without waiting.
+                            const chat = chats.value.find(
+                                (c) => c.chat_id === data.chat_id,
+                            );
+                            if (chat && !chat.title) chat.title = titleFrom(text);
+                        }
                         break;
                     }
                     case "answer_delta": {
@@ -1367,6 +1387,7 @@ export const useAppStore = defineStore("app", () => {
         cancelConfirm,
         executeConfirm,
         deleteChat,
+        renameChat,
         ask,
         retryLast,
         stop,

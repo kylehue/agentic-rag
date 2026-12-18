@@ -102,3 +102,36 @@ def test_uploads_are_limited(tmp_path):
         assert (await client.get("/chats")).json() == []
 
     run_app(tmp_path, scenario, MAX_UPLOAD_BYTES=1024, MAX_UPLOAD_FILES=3)
+
+
+def test_chats_get_a_title_and_can_be_renamed(tmp_path):
+    async def scenario(client, backbone, tmp_path):
+        await login(client, "alice")
+        chat_id = (await client.post("/chats")).json()["chat_id"]
+        assert (await client.get("/chats")).json()[0]["title"] is None
+
+        await backbone.chat_service.ensure_title(chat_id, "  What is the\n refund   policy? ")
+        await backbone.chat_service.ensure_title(chat_id, "a later question")
+        assert (await client.get("/chats")).json()[0]["title"] == "What is the refund policy?"
+
+        r = await client.patch(f"/chats/{chat_id}", json={"title": "QA-Renamed " + "x" * 120})
+        assert r.status_code == 200
+        assert len(r.json()["title"]) == 80 and r.json()["title"].endswith("…")
+        assert (await client.patch(f"/chats/{chat_id}", json={"title": "   "})).status_code == 422
+
+        client.cookies.clear()
+        await login(client, "mallory")
+        assert (await client.patch(f"/chats/{chat_id}", json={"title": "x"})).status_code == 403
+
+    run_app(tmp_path, scenario)
+
+
+def test_blank_and_huge_questions_are_rejected(tmp_path):
+    async def scenario(client, backbone, tmp_path):
+        await login(client, "alice")
+        for query in ("", "   ", "x" * 8001):
+            r = await client.post("/rag/answer/stream", json={"query": query})
+            assert r.status_code == 422, query[:10]
+        assert (await client.get("/chats")).json() == []
+
+    run_app(tmp_path, scenario)

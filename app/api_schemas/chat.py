@@ -1,11 +1,13 @@
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class ChatInfo(BaseModel):
     chat_id: str
     created_at: float
+    # The first question, or the name the user gave it; None until then.
+    title: str | None = None
     # The origin source ids ingested into this chat.
     sources: list[str] = []
 
@@ -29,3 +31,7 @@ class ChatMessage(BaseModel):
     arguments: dict | None = None  # tool_call: the arguments
     answer: str | None = None  # answer: the answer text
     chunk_refs: dict[str, dict[str, str]] | None = None  # answer: the citations
+
+
+class ChatRename(BaseModel):
+    title: str = Field(min_length=1, max_length=200)

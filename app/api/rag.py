@@ -186,7 +186,7 @@ async def list_ingest_jobs(
 )
 async def retrieve(
     request: Request,
-    user_query: str,
+    user_query: str = Query(min_length=1, max_length=8000),
     chat_id: str | None = Query(None),
     user: str = Depends(require_user),
 ):

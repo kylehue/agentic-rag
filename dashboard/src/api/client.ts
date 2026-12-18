@@ -141,6 +141,12 @@ export const api = {
     chatMessages(chatId: string): Promise<ChatMessage[]> {
         return request(`/chats/${encodeURIComponent(chatId)}/messages`);
     },
+    renameChat(chatId: string, title: string): Promise<ChatInfo> {
+        return request(
+            `/chats/${encodeURIComponent(chatId)}`,
+            jsonInit("PATCH", { title }),
+        );
+    },
     deleteChat(chatId: string): Promise<void> {
         return request(`/chats/${encodeURIComponent(chatId)}`, {
             method: "DELETE",

@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
     byteSize,
+    chatLabel,
     fileKind,
     relativeDate,
     shortId,
+    titleFrom,
     truncateArgs,
 } from "./format";
 
@@ -106,5 +108,15 @@ describe("truncateArgs", () => {
     it("handles non-serializable values", () => {
         const value = truncateArgs(undefined);
         expect(value).toBe("{}");
+    });
+});
+
+describe("chat labels", () => {
+    it("uses the title, else a short id", () => {
+        expect(chatLabel({ chat_id: "abcdef1234567890", title: "Refunds" })).toBe("Refunds");
+        expect(chatLabel({ chat_id: "abcdef1234567890", title: "  " })).toMatch(/^Chat /);
+        expect(chatLabel({ chat_id: "abcdef1234567890" })).toMatch(/^Chat /);
+        expect(titleFrom("  What is\n the   policy? ")).toBe("What is the policy?");
+        expect(titleFrom("x".repeat(100))).toHaveLength(80);
     });
 });

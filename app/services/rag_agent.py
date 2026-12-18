@@ -427,6 +427,12 @@ class RagAgentService:
                 )
         return history
 
+    async def clear_history(self, chat_id: str) -> None:
+        """Forget a chat's conversation (its checkpointer thread), keeping its
+        documents."""
+        checkpointer = await self._ensure_checkpointer()
+        await checkpointer.adelete_thread(chat_id)
+
     async def delete_chat(self, chat_id: str) -> None:
         """Delete a chat entirely: its RAG data (files, chunks, vectors) and
         its conversation history (the checkpointer thread)."""

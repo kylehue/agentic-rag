@@ -69,7 +69,14 @@ export interface IngestRow {
     filename: string;
     jobId: string;
     status: "queued" | "running" | "done" | "error";
-    stage: "queued" | "processing" | "saving" | "embedding" | "done" | "failed";
+    stage:
+        | "uploading"
+        | "queued"
+        | "processing"
+        | "saving"
+        | "embedding"
+        | "done"
+        | "failed";
     pluginState: string | null;
     chunkCount: number | null;
     error: string | null;
@@ -89,6 +96,7 @@ export interface ConfirmState {
 }
 
 let nextTurnId = 1;
+let nextUploadId = 1;
 
 function newId(): number {
     return nextTurnId++;
@@ -979,8 +987,29 @@ export const useAppStore = defineStore("app", () => {
     async function upload(files: File[]): Promise<void> {
         if (files.length === 0) return;
         const chatAtStart = activeChatId.value;
+        // Rows show up right away; the request can take a while (big files,
+        // or a chat whose models are still loading). They are swapped for
+        // the real job rows when the server answers.
+        const placeholders = files.map((file) => {
+            const id = `upload-${nextUploadId++}`;
+            ingests.value[id] = {
+                filename: file.name,
+                jobId: id,
+                status: "queued",
+                stage: "uploading",
+                pluginState: null,
+                chunkCount: null,
+                error: null,
+                progress: 2,
+            };
+            return id;
+        });
+        const dropPlaceholders = () => {
+            for (const id of placeholders) delete ingests.value[id];
+        };
         try {
             const response = await api.uploadFiles(files, chatAtStart);
+            dropPlaceholders();
             if (activeChatId.value !== chatAtStart) {
                 // The user moved to another chat while the files uploaded.
                 // The ingest runs on in its own chat; show it there later.
@@ -1013,6 +1042,7 @@ export const useAppStore = defineStore("app", () => {
             }
             await refreshChats();
         } catch (error) {
+            dropPlaceholders();
             surfaceError(error);
         }
     }

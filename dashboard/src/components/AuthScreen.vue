@@ -37,7 +37,7 @@ const passwordError = computed(() => {
     if (password.value.length < MIN_PASSWORD_LENGTH)
         return `At least ${MIN_PASSWORD_LENGTH} characters.`;
     if (new TextEncoder().encode(password.value).length > MAX_PASSWORD_BYTES)
-        return `At most ${MAX_PASSWORD_BYTES} bytes.`;
+        return "Too long: at most 72 characters, and accented letters or emoji count as 2 to 4.";
     return "";
 });
 const passwordValid = computed(() => passwordError.value === "");

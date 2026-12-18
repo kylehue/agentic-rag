@@ -470,3 +470,42 @@ describe("ingest rows for jobs the server lost", () => {
         expect(store.ingests).toEqual({});
     });
 });
+
+describe("upload placeholders", () => {
+    beforeEach(() => {
+        window.localStorage.clear();
+        setActivePinia(createPinia());
+        current = useAppStore();
+        current.authStatus = "authed";
+        current.activeChatId = "c1";
+        vi.mocked(api.listChats).mockResolvedValue([
+            { chat_id: "c1", created_at: 1, sources: [] },
+        ]);
+    });
+
+    it("shows a row per file while the upload is in flight", async () => {
+        const store = current!;
+        let respond!: (value: Awaited<ReturnType<typeof api.uploadFiles>>) => void;
+        vi.mocked(api.uploadFiles).mockImplementation(
+            () => new Promise((resolve) => (respond = resolve)),
+        );
+        vi.mocked(api.ingestStream).mockImplementation(() => framesOf([["done", { file: "a.txt" }]]));
+
+        const pending = store.upload([new File(["x"], "a.txt"), new File(["y"], "b.txt")]);
+        expect(rowFiles().sort()).toEqual(["a.txt", "b.txt"]);
+        expect(rowFor("a.txt")?.stage).toBe("uploading");
+
+        respond({ chat_id: "c1", jobs: [{ job_id: "j1", status: "queued", file: "a.txt" }] });
+        await pending;
+        expect(Object.keys(store.ingests).every((key) => !key.startsWith("upload-"))).toBe(true);
+    });
+
+    it("drops the placeholders when the upload fails", async () => {
+        const store = current!;
+        vi.mocked(api.uploadFiles).mockRejectedValue(new Error("too big"));
+
+        await store.upload([new File(["x"], "a.txt")]);
+
+        expect(store.ingests).toEqual({});
+    });
+});

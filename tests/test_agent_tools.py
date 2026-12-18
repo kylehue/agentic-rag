@@ -627,3 +627,23 @@ def test_view_images_reports_missing_images(monkeypatch):
     )
 
     assert "image not found" in output
+
+
+def test_a_wrong_source_error_lists_the_chats_tables(tmp_path):
+    tools, _ = build_tools(tmp_path, chat_id="chat-a")
+
+    output = execute(
+        tools, "perform_sql_to_document", source_id="pdf-src", sql_query="SELECT 1"
+    )
+
+    # (The fixture's documents carry no chat id, so in a chat-scoped run the
+    # pdf reads as unknown; either way the error lists the real tables.)
+    assert "Table sources in this chat:" in output
+    assert "source_id=wb-src (tables: Sheet A, Sheet B)" in output
+    assert "source_id=tbl-src (tables: sales)" in output
+
+    # Another chat's (or a made-up) source id reads the same as an unknown one.
+    output = execute(
+        tools, "perform_sql_to_document", source_id="no-such-source", sql_query="SELECT 1"
+    )
+    assert "Unknown source 'no-such-source'. Table sources in this chat:" in output

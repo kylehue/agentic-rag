@@ -102,20 +102,43 @@ async def table_chunks_for_source(
     return [row for row in rows if is_table_row(row)]
 
 
+async def table_sources_hint(sql_storage: SqlStorage, chat_id: str | None) -> str:
+    """A line listing the chat's table sources and their table names, so a
+    model that picked the wrong source id can retry with a right one."""
+    if chat_id is None:
+        return ""
+    rows = await sql_storage.get_all(
+        CHUNK_TABLE_NAME, condition=lambda t: t.c.chat_id == chat_id
+    )
+    tables: dict[str, list[str]] = {}
+    for row in rows:
+        if is_table_row(row):
+            name = (row.get("metadata") or {}).get("table_name")
+            tables.setdefault(row["source_id"], []).append(str(name))
+    if not tables:
+        return " This chat has no table sources."
+    listed = "; ".join(
+        f"source_id={source_id} (tables: {', '.join(names)})"
+        for source_id, names in list(tables.items())[:20]
+    )
+    return f" Table sources in this chat: {listed}."
+
+
 async def resolve_table_document(
     sql_storage: SqlStorage, source_id: str, chat_id: str | None = None
 ) -> dict:
-    """The stored document for a table source, with friendly errors when the
-    source is unknown, not in this chat, or not a spreadsheet."""
+    """The stored document for a table source, with errors that say what
+    went wrong and which table sources the chat does have."""
     document = await document_for_source(sql_storage, source_id)
-    if document is None:
-        raise ValueError(f"Unknown source '{source_id}'.")
-    if chat_id is not None and document.get("chat_id") != chat_id:
-        raise ValueError(f"Source '{source_id}' is not in this chat.")
+    if document is None or (chat_id is not None and document.get("chat_id") != chat_id):
+        hint = await table_sources_hint(sql_storage, chat_id)
+        raise ValueError(f"Unknown source '{source_id}'.{hint}")
     if not is_table_type(document):
+        hint = await table_sources_hint(sql_storage, chat_id)
         raise ValueError(
             f"Source '{source_id}' is not a table "
-            f"(it's a '{document_extension(document) or 'unknown'}' file)."
+            f"(it's a '{document_extension(document) or 'unknown'}' file).{hint} "
+            "A workbook's sheets are all tables of the workbook's source."
         )
     return document
 

@@ -21,11 +21,26 @@ const password = ref("");
 const busy = ref(false);
 const error = ref("");
 
-const usernameValid = computed(
-    () =>
-        username.value.trim().length >= 3 && username.value.trim().length <= 64,
-);
-const passwordValid = computed(() => password.value.length >= 4);
+// Mirrors the server's RegisterRequest. Sign-in stays lenient so accounts
+// created under older rules can still log in.
+const USERNAME_PATTERN = /^[A-Za-z0-9_.-]{3,64}$/;
+const MIN_PASSWORD_LENGTH = 8;
+const MAX_PASSWORD_BYTES = 72;
+
+const usernameValid = computed(() => {
+    const name = username.value.trim();
+    if (mode.value === "login") return name.length >= 3 && name.length <= 64;
+    return USERNAME_PATTERN.test(name);
+});
+const passwordError = computed(() => {
+    if (mode.value === "login") return password.value.length > 0 ? "" : " ";
+    if (password.value.length < MIN_PASSWORD_LENGTH)
+        return `At least ${MIN_PASSWORD_LENGTH} characters.`;
+    if (new TextEncoder().encode(password.value).length > MAX_PASSWORD_BYTES)
+        return `At most ${MAX_PASSWORD_BYTES} bytes.`;
+    return "";
+});
+const passwordValid = computed(() => passwordError.value === "");
 const canSubmit = computed(
     () => !busy.value && usernameValid.value && passwordValid.value,
 );
@@ -81,7 +96,11 @@ function toggleMode(): void {
                             v-if="username.length > 0 && !usernameValid"
                             class="text-xs text-destructive"
                         >
-                            3 to 64 characters.
+                            {{
+                                mode === "login"
+                                    ? "3 to 64 characters."
+                                    : "3 to 64 letters, digits, dots, dashes or underscores."
+                            }}
                         </p>
                     </div>
                     <div class="flex flex-col gap-2">
@@ -99,10 +118,10 @@ function toggleMode(): void {
                             placeholder="secret"
                         />
                         <p
-                            v-if="password.length > 0 && !passwordValid"
+                            v-if="password.length > 0 && passwordError.trim()"
                             class="text-xs text-destructive"
                         >
-                            At least 4 characters.
+                            {{ passwordError }}
                         </p>
                     </div>
                     <p

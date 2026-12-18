@@ -64,11 +64,17 @@ class Settings(BaseSettings):
     # server call internal services; the server's own defaults are trusted.
     ALLOW_PRIVATE_NETWORK_URLS: bool = False
 
-    # Comma-separated list of allowed browser origins for CORS, or "*" for any.
-    CORS_ORIGINS: str = "*"
+    # Comma-separated list of browser origins allowed to call the API with
+    # the session cookie. "*" allows any origin (not recommended: sessions are
+    # cookie based, so any site on the same registrable domain could use them).
+    CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
     # Set when the app is served over HTTPS only; the session cookie then
     # gets the Secure attribute.
     SESSION_COOKIE_SECURE: bool = False
+    # How long a login session lasts.
+    SESSION_TTL_SECONDS: int = 30 * 24 * 3600
+    # Whether anyone can create an account through /auth/register.
+    REGISTRATION_ENABLED: bool = True
 
     # How many ingest jobs the background queue runs concurrently (one job
     # per file, so a batch's files ingest in parallel up to this limit).

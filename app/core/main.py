@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.auth import router as auth_router
+from app.api.auth import LoginThrottle, router as auth_router
 from app.api.chats import router as chats_router
 from app.api.config import router as config_router
 from app.api.health import router as health_router
@@ -49,18 +49,23 @@ def create_app(backbone: Backbone | None = None, build_profile=None) -> FastAPI:
         await backbone.close()
 
     app = FastAPI(title="RAG API", version="1.0.0", lifespan=lifespan)
+    app.state.login_throttle = LoginThrottle()
     register_exception_handlers(app)
 
-    # Sessions are cookie based, so CORS is credentialed: the request origin is
-    # echoed back instead of "*". The SameSite=Lax session cookie keeps
-    # cross-site requests from carrying it; override CORS_ORIGINS to lock it
-    # down further.
-    _cors_origins = [
-        origin.strip() for origin in settings.CORS_ORIGINS.split(",") if origin.strip()
+    # Sessions are cookie based, so CORS is credentialed and limited to the
+    # configured origins (the dashboard).
+    cors_origins = [
+        origin.strip()
+        for origin in backbone.settings.CORS_ORIGINS.split(",")
+        if origin.strip()
     ]
+    if "*" in cors_origins:
+        logging.getLogger(__name__).warning(
+            "CORS_ORIGINS='*' lets any origin make credentialed requests."
+        )
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=_cors_origins or ["*"],
+        allow_origins=cors_origins,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

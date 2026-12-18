@@ -152,7 +152,10 @@ class Backbone:
         self.chroma_client = chromadb.PersistentClient(
             path=str(Path(s.VECTOR_LOCAL_STORAGE_DIR))
         )
-        self.auth_service = AuthService(sql_storage=self.sql_storage)
+        self.auth_service = AuthService(
+            sql_storage=self.sql_storage,
+            session_ttl_seconds=s.SESSION_TTL_SECONDS,
+        )
         self.chat_service = ChatService(sql_storage=self.sql_storage)
         self.checkpointer = SharedCheckpointer(directory=s.AGENT_LOCAL_STORAGE_DIR)
         self.model_cache_dir = s.MODEL_CACHE_DIR

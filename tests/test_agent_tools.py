@@ -716,3 +716,22 @@ def test_decode_text_handles_common_encodings():
     assert decode_text("café".encode("utf-8-sig")) == "café"
     assert decode_text("café".encode("utf-16")) == "café"
     assert decode_text("café".encode("cp1252")) == "café"
+
+
+def test_ragged_csv_rows_keep_their_values():
+    from app.utils.tabular import read_csv_bytes
+
+    frame = read_csv_bytes(b"a,b\n1,2,3\n4\n5,6\n")
+
+    assert list(frame.columns) == ["a", "b", "column_3"]
+    assert frame["a"].tolist() == [1, 4, 5]
+    assert frame["column_3"].tolist()[0] == 3
+
+
+def test_plain_csv_reading_is_unchanged():
+    from app.utils.tabular import read_csv_bytes
+
+    frame = read_csv_bytes(b"name;name;value\nx;y;1\n")
+
+    assert list(frame.columns) == ["name", "name.1", "value"]
+    assert frame["value"].tolist() == [1]

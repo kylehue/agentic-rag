@@ -708,3 +708,11 @@ def test_view_images_accepts_a_chunk_id(tmp_path):
     assert output.startswith("#[1] source_id=img-src:")
     assert context.evidence.get(1) == ("img-src", "img-chunk")
     assert "(Cite what you take from this description with #[1].)" in output
+
+
+def test_decode_text_handles_common_encodings():
+    from app.utils.files import decode_text
+
+    assert decode_text("café".encode("utf-8-sig")) == "café"
+    assert decode_text("café".encode("utf-16")) == "café"
+    assert decode_text("café".encode("cp1252")) == "café"

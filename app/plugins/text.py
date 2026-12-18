@@ -20,6 +20,7 @@ from unstructured.documents.elements import (
     Footer,
     Header,
     Image,
+    NarrativeText,
     PageBreak,
     PageNumber,
     Table,
@@ -38,7 +39,7 @@ from app.models.chunk import IngestedTextChunk
 from app.plugin.base import Plugin
 from app.plugin.context import IngestionContext
 from app.plugin.runtime import IngestionRuntime
-from app.utils.files import extension_for_type
+from app.utils.files import decode_text, extension_for_type
 
 logger = logging.getLogger(__name__)
 
@@ -246,6 +247,8 @@ class TextPlugin(Plugin):
     def _partition(
         self, context: IngestionContext, strategy: PartitionStrategy | None = None
     ) -> list[Element]:
+        if _is_large_plain_text(context.file.filename, context.file.file_bytes):
+            return _plain_text_elements(decode_text(context.file.file_bytes))
         # ``infer_table_structure`` stays on even when the tables are
         # ignored: it is what keeps the table text in the chunks readable.
         if self._ignore_images:
@@ -328,6 +331,48 @@ class TextPlugin(Plugin):
             max_characters=1500,
             overlap=200,
         )
+
+
+# Unstructured classifies every line of a plain-text file (title or body?)
+# with spaCy, about 20 ms a line, so a large log or export took hours to
+# partition while holding an ingest worker. Above this size a .txt file is
+# split into paragraphs directly instead.
+LARGE_PLAIN_TEXT_BYTES = 200_000
+_PLAIN_TEXT_EXTENSIONS = frozenset({"txt"})
+_PARAGRAPH_CHARS = 1_200
+
+
+def _is_large_plain_text(filename: str, file_bytes: bytes) -> bool:
+    extension = Path(filename).suffix.lower().lstrip(".")
+    return extension in _PLAIN_TEXT_EXTENSIONS and len(file_bytes) > LARGE_PLAIN_TEXT_BYTES
+
+
+def _plain_text_elements(text: str) -> list[Element]:
+    """Body-text elements for a plain-text file: paragraphs split at blank
+    lines, with long runs of lines grouped into pieces of about
+    _PARAGRAPH_CHARS (the chunker then packs them as usual)."""
+    elements: list[Element] = []
+    lines: list[str] = []
+    size = 0
+
+    def flush() -> None:
+        nonlocal size
+        if lines:
+            elements.append(NarrativeText(text="\n".join(lines)))
+        lines.clear()
+        size = 0
+
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            flush()
+            continue
+        if size and size + len(line) > _PARAGRAPH_CHARS:
+            flush()
+        lines.append(line)
+        size += len(line) + 1
+    flush()
+    return elements
 
 
 # pdfminer writes a glyph it can't map to text as "(cid:N)"; in practice

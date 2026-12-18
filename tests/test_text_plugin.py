@@ -63,11 +63,9 @@ def run_process(context, plugin: TextPlugin, partition_result, **runtime_kwargs)
     parts = build_runtime(context, registry=registry, **runtime_kwargs)
 
     async def flow():
-        with patch.object(
-            text_module,
-            "partition",
-            return_value=partition_result,
-        ):
+        # An exception as the result means partition must not be called.
+        key = "side_effect" if isinstance(partition_result, Exception) else "return_value"
+        with patch.object(text_module, "partition", **{key: partition_result}):
             return await registry.ingestion_process(context, parts.runtime)
 
     return asyncio.run(flow()), parts
@@ -694,3 +692,43 @@ def test_unmapped_pdf_glyphs_are_cleaned():
         "",
         "Plain text.",
     ]
+
+
+def test_a_large_plain_text_file_skips_unstructured():
+    # One short line per row, like a log or an export: classifying each line
+    # with Unstructured took hours for a file this size.
+    lines = [f"Line {i}: the otter counted {i} pebbles." for i in range(8_000)]
+    body = "\n".join(lines[:4_000]) + "\n\n" + "\n".join(lines[4_000:])
+    raw = body.encode("utf-8")
+    assert len(raw) > text_module.LARGE_PLAIN_TEXT_BYTES
+    context = make_context(filename="big.txt", source_bytes=raw)
+
+    chunks, _ = run_process(
+        context, TextPlugin(), partition_result=AssertionError("partition was called")
+    )
+
+    joined = "\n".join(chunk.text for chunk in chunks)
+    assert "Line 0: the otter counted 0 pebbles." in joined
+    assert "Line 7999: the otter counted 7999 pebbles." in joined
+    assert all(len(chunk.text) <= 1_500 for chunk in chunks)
+
+
+def test_plain_text_elements_split_at_blank_lines_and_size():
+    text = "first para\nstill first\n\n\nsecond para\n" + "\n".join(["x" * 500] * 5)
+
+    elements = text_module._plain_text_elements(text)
+
+    texts = [element.text for element in elements]
+    assert texts[0] == "first para\nstill first"
+    assert texts[1].startswith("second para")
+    assert all(len(t) <= text_module._PARAGRAPH_CHARS + 501 for t in texts)
+    assert "".join(texts).count("x" * 500) == 5
+
+
+def test_a_small_text_file_still_uses_unstructured():
+    elements = [make_text_element("Small file.", page_number=None)]
+    context = make_context(filename="small.txt", source_bytes=b"Small file.")
+
+    chunks, _ = run_process(context, TextPlugin(), partition_result=elements)
+
+    assert [chunk.text for chunk in chunks] == ["Small file."]

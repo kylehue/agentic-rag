@@ -44,3 +44,22 @@ def extension_for_type(content_type: str) -> str | None:
         "image/tiff": ".tiff",
     }
     return known.get(content_type) or mimetypes.guess_extension(content_type)
+
+
+# Tried in order. utf-8-sig also strips the BOM Excel adds; cp1252 covers
+# most files saved on Windows; latin-1 accepts any byte sequence, so the last
+# attempt never fails on decoding.
+_TEXT_ENCODINGS = ("utf-8-sig", "cp1252", "latin-1")
+
+
+def decode_text(raw: bytes) -> str:
+    """Decode an uploaded text file whatever its encoding (UTF-16 with a BOM,
+    UTF-8, Windows-1252, or anything else as latin-1)."""
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16")
+    for encoding in _TEXT_ENCODINGS:
+        try:
+            return raw.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    raise ValueError("Could not decode the text.")  # unreachable with latin-1

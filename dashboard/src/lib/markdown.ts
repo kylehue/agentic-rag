@@ -1,4 +1,6 @@
-import hljs from "highlight.js";
+// The common-languages build (about 35 languages) instead of all ~190 keeps
+// the bundle small; other languages render as plain code.
+import hljs from "highlight.js/lib/common";
 import MarkdownItCallable, {
     type MarkdownIt,
     type StateInline,

@@ -1,7 +1,9 @@
+import openai
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app.errors.agent import AgentRunError, ChatBusyError
+from app.core.logging import redact
+from app.errors.agent import AgentRunError, ChatBusyError, describe_run_error
 from app.errors.auth import AuthError, UserExistsError
 from app.errors.chat import ChatForbiddenError, ChatNotFoundError
 from app.errors.config import ConfigConflictError, ConfigError
@@ -115,6 +117,16 @@ def register_exception_handlers(app: FastAPI):
             content={
                 "detail": str(exc),
             },
+        )
+
+    @app.exception_handler(openai.APIError)
+    async def llm_provider_error_handler(
+        request: Request,
+        exc: openai.APIError,
+    ):
+        return JSONResponse(
+            status_code=502,
+            content={"detail": redact(describe_run_error(exc))},
         )
 
     @app.exception_handler(AgentRunError)

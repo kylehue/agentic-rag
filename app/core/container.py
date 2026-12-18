@@ -54,7 +54,7 @@ from app.retrievers.sparse import SparseRetriever
 from app.retrievers.text_vector import TextVectorRetriever
 from app.services.auth import AuthService
 from app.services.chat import ChatService
-from app.services.rag import RagService
+from app.services.rag import RagService, make_ingest_queue
 from app.services.rag_agent import RagAgentService
 from app.store_file.local import LocalFileStorage
 from app.store_sql.local import LocalSqlStorage
@@ -159,6 +159,9 @@ class Backbone:
         self.chat_service = ChatService(sql_storage=self.sql_storage)
         self.checkpointer = SharedCheckpointer(directory=s.AGENT_LOCAL_STORAGE_DIR)
         self.model_cache_dir = s.MODEL_CACHE_DIR
+        # One ingest queue for every chat (concurrency is bounded per chat),
+        # so jobs survive a chat's profile being rebuilt.
+        self.ingest_queue = make_ingest_queue(s.INGEST_WORKERS)
 
         # Heavy model instances, shared across profiles by (type, model).
         self._text_embedders: dict[tuple[str, int], FastEmbedder] = {}
@@ -166,10 +169,13 @@ class Backbone:
         self._rerankers: dict[str, FastReranker] = {}
 
     async def start(self) -> None:
-        """Create the schema (every table, including chat configs)."""
+        """Create the schema (every table, including chat configs) and start
+        the ingest queue."""
         await self.sql_storage.create_tables()
+        await self.ingest_queue.start()
 
     async def close(self) -> None:
+        await self.ingest_queue.stop()
         await self.checkpointer.close()
         await self.sql_storage.close()
         # Chroma has no explicit close; the PersistentClient is released on GC.
@@ -235,8 +241,7 @@ class Profile:
     reranker: FastReranker | None = field(default=None, repr=False)
 
     async def start(self) -> None:
-        """Connect MCP (if any), bake the agent's MCP tools, and start the
-        ingest queue."""
+        """Connect MCP (if any) and bake the agent's MCP tools."""
         if self.mcp_client is not None:
             await self.mcp_client.connect()
         await self.agent_service.initialize()
@@ -245,8 +250,8 @@ class Profile:
     async def dispose(self, *, drop_collections: bool = False) -> None:
         """Release the profile's own resources.
 
-        Stops the ingest queue, closes the agent (a no-op for the shared
-        checkpointer), and closes the MCP client. The per-chat Chroma
+        Closes the agent (a no-op for the shared checkpointer) and the MCP
+        client. Ingest jobs live on the backbone's queue and are unaffected. The per-chat Chroma
         collections are dropped only when `drop_collections` is set (the chat
         was deleted); otherwise they persist for the next profile that reads
         this chat.
@@ -315,6 +320,7 @@ def build_profile(config: PipelineConfig, backbone: Backbone, chat_id: str) -> P
         retriever=hybrid_retriever,
         reranker=reranker,
         retrieval_top_k=config.retrieval_top_k,
+        ingest_queue=backbone.ingest_queue,
         text_vector_storage=text_vector_storage,
         image_vector_storage=image_vector_storage,
         sql_storage=backbone.sql_storage,

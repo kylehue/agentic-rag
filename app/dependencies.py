@@ -42,15 +42,10 @@ async def resolve_profile(
 
 
 def find_ingest_job(registry: ProfileRegistry, job_id: str) -> tuple[str, Job] | None:
-    """A live ingest job by id, and the chat it belongs to.
-
-    Ingest queues are per-chat (each profile's `RagService` owns one), so a
-    job can only be addressed through its chat. This scans the live profiles'
-    queues; a job is only reachable for the lifetime of the process and while
-    its chat's profile is resolved.
-    """
-    for chat_id, profile in registry.live_profiles():
-        job = profile.rag_service.get_ingest_job(job_id)
-        if job is not None:
-            return chat_id, job
-    return None
+    """An ingest job by id, and the chat it belongs to. Jobs live in memory
+    on the backbone's queue, so they are reachable until the process
+    restarts or the finished job expires."""
+    job = registry.backbone.ingest_queue.get(job_id)
+    if job is None or job.group is None:
+        return None
+    return job.group, job

@@ -61,7 +61,7 @@ async def ingest_documents(
     return IngestJobsResponseSchema(
         chat_id=profile.chat_id,
         jobs=[
-            IngestJobSchema(job_id=job.job_id, status=job.status, file=job.payload.filename)
+            IngestJobSchema(job_id=job.job_id, status=job.status, file=job.label)
             for job in jobs
         ],
     )
@@ -119,7 +119,7 @@ async def list_ingest_jobs(
             IngestJobInfoSchema(
                 job_id=job.job_id,
                 status=job.status,
-                file=job.payload.filename,
+                file=job.label,
                 created_at=job.created_at,
                 events=[
                     IngestJobEventSchema(name=event.name, payload=event.payload)

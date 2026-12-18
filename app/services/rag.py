@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Sequence
 
 from app.core.config import settings
@@ -25,6 +26,24 @@ from app.utils.events import Event, EventBus
 from app.utils.queue import Job, JobQueue
 
 
+def make_ingest_queue(workers: int) -> JobQueue:
+    """A job queue for ingest jobs: per-job replayable progress buses that end
+    at done/error, and an error event when a job fails or is cancelled."""
+
+    def error_event(exc: BaseException) -> Event:
+        if isinstance(exc, asyncio.CancelledError):
+            message = "Ingestion was cancelled."
+        else:
+            message = str(exc) or type(exc).__name__
+        return Event(name=INGEST_ERROR, payload={"error": message})
+
+    return JobQueue(
+        events=lambda: EventBus(terminal=INGEST_TERMINAL),
+        workers=workers,
+        error_event=error_event,
+    )
+
+
 class RagService:
     def __init__(
         self,
@@ -40,6 +59,7 @@ class RagService:
         plugins: Sequence[Plugin] | None = None,
         reranker: Reranker | None = None,
         retrieval_top_k: int = 5,
+        ingest_queue: JobQueue | None = None,
     ) -> None:
         registry = PluginRegistry()
         for plugin in (plugins if plugins is not None else []):
@@ -71,20 +91,12 @@ class RagService:
             reranker=reranker,
             top_k=retrieval_top_k,
         )
-        # Background ingest queue: ingest requests are enqueued here and run
-        # on a worker pool, reporting progress through each job's events. The
-        # queue is the generic app/utils JobQueue; the ingest-specific bits
-        # (the event names, the per-job bus terminal set, the error event) are
-        # supplied here. Each chat's RagService owns its own queue (bounded by
-        # INGEST_WORKERS), so per-chat ingestion concurrency is isolated.
-        self._ingest_queue = JobQueue(
-            process_job=self._process_ingest_job,
-            events=lambda: EventBus(terminal=INGEST_TERMINAL),
-            workers=settings.INGEST_WORKERS,
-            error_event=lambda exc: Event(
-                name=INGEST_ERROR, payload={"error": str(exc)}
-            ),
-        )
+        # Background ingest queue. The app passes one shared queue (owned by
+        # the backbone), so jobs outlive this service when a chat's profile
+        # is rebuilt; each job carries the service that enqueued it. Without
+        # one (tests, the eval), the service owns a private queue.
+        self._owns_queue = ingest_queue is None
+        self._ingest_queue = ingest_queue or make_ingest_queue(settings.INGEST_WORKERS)
 
     @property
     def llm(self) -> LLMProvider:
@@ -144,12 +156,15 @@ class RagService:
     # --- background ingest (queue + progress) ---
 
     async def start_ingest_queue(self) -> None:
-        """Start the ingest worker pool (called at application startup)."""
-        await self._ingest_queue.start()
+        """Start the private ingest queue (a shared one is started by its
+        owner)."""
+        if self._owns_queue:
+            await self._ingest_queue.start()
 
     async def stop_ingest_queue(self) -> None:
-        """Stop the ingest worker pool (called at application shutdown)."""
-        await self._ingest_queue.stop()
+        """Stop the private ingest queue (a shared one is left running)."""
+        if self._owns_queue:
+            await self._ingest_queue.stop()
 
     def enqueue_ingest(self, files: Sequence[IngestionFile], chat_id: str) -> list[Job]:
         """Queue each file for background ingestion into `chat_id` as its own
@@ -161,7 +176,12 @@ class RagService:
         """
         jobs: list[Job] = []
         for file in files:
-            job = self._ingest_queue.enqueue(payload=file, group=chat_id)
+            job = self._ingest_queue.enqueue(
+                payload=file,
+                group=chat_id,
+                label=file.filename,
+                process=self._process_ingest_job,
+            )
             # Ingest-specific start events (the generic queue emits none).
             job.events.publish(Event(name=INGEST_CHAT, payload={"chat_id": chat_id}))
             ProgressEmitter(job.events).queued(file.filename)
@@ -180,7 +200,7 @@ class RagService:
     async def _process_ingest_job(self, job: Job) -> None:
         """The worker's job: ingest the job's single file (reporting progress)
         then mark the job done."""
-        file = job.payload
+        file: IngestionFile = job.payload
         emitter = ProgressEmitter(job.events)
         emitter.started(file.filename)
         chunks = await self._ingestion_service.ingest(file, job.group, emitter)

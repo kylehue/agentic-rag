@@ -295,7 +295,9 @@ def test_enqueue_ingest_makes_one_job_per_file(tmp_path):
     jobs = asyncio.run(flow())
 
     # Two files in one batch become two independent jobs, one file each.
-    assert [job.payload.filename for job in jobs] == ["a.csv", "b.csv"]
+    assert [job.label for job in jobs] == ["a.csv", "b.csv"]
+    # A finished job drops its payload (the uploaded bytes).
+    assert all(job.payload is None for job in jobs)
     assert len({job.job_id for job in jobs}) == 2
     for job in jobs:
         assert job.status == "done"
@@ -328,8 +330,107 @@ def test_list_ingest_jobs_returns_the_chats_jobs(tmp_path):
     # Only chat-1's job, with its status, file (payload), and buffered progress.
     assert [job.job_id for job in jobs] == [job_a.job_id]
     assert jobs[0].status == "queued"
-    assert jobs[0].payload.filename == "a.txt"
+    assert jobs[0].label == "a.txt"
     assert [event.name for event in jobs[0].events.events] == ["chat", "queued"]
     # A chat with no jobs lists empty.
     assert rag.list_ingest_jobs("chat-3") == []
     assert all(job.job_id != job_b.job_id for job in jobs)
+
+
+# --- cancellation and cleanup ---
+
+
+def test_cancelled_jobs_end_their_streams():
+    started = asyncio.Event()
+
+    async def slow(job):
+        started.set()
+        await asyncio.sleep(30)
+
+    queue = make_queue(slow)
+
+    async def flow():
+        await queue.start()
+        running = queue.enqueue(payload=b"x" * 1000, group="g")
+        waiting = queue.enqueue(payload=b"y", group="g")  # behind the 1 worker
+        await started.wait()
+
+        async def consume(job):
+            return [event.name async for event in job.events.subscribe()]
+
+        streams = [asyncio.create_task(consume(job)) for job in (running, waiting)]
+        await queue.cancel("g")
+        names = await asyncio.wait_for(asyncio.gather(*streams), 2)
+        return running, waiting, names
+
+    running, waiting, names = asyncio.run(flow())
+    assert running.status == "cancelled" and waiting.status == "cancelled"
+    assert names == [["error"], ["error"]]
+    assert running.payload is None
+
+
+def test_cancel_only_touches_one_group():
+    release = asyncio.Event()
+
+    async def wait(job):
+        await release.wait()
+
+    queue = make_queue(wait)
+
+    async def flow():
+        await queue.start()
+        a = queue.enqueue(payload=1, group="a")
+        b = queue.enqueue(payload=2, group="b")
+        await asyncio.sleep(0)
+        await queue.cancel("a")
+        assert queue.has_active("b") and not queue.has_active("a")
+        release.set()
+        await queue.join()
+        return a, b
+
+    a, b = asyncio.run(flow())
+    assert a.status == "cancelled"
+    assert b.status == "done"
+
+
+def test_finished_jobs_expire():
+    async def process(job):
+        pass
+
+    queue = JobQueue(
+        process_job=process,
+        events=lambda: EventBus(terminal=TERMINAL),
+        finished_ttl=-1,
+    )
+
+    async def flow():
+        await queue.start()
+        job = queue.enqueue(payload=1, group="g")
+        await queue.join()
+        return job
+
+    job = asyncio.run(flow())
+    assert queue.get(job.job_id) is None
+
+
+def test_groups_run_concurrently_but_each_group_is_bounded():
+    running: dict[str, int] = {"a": 0, "b": 0}
+    peak: dict[str, int] = {"a": 0, "b": 0}
+
+    async def process(job):
+        running[job.group] += 1
+        peak[job.group] = max(peak[job.group], running[job.group])
+        await asyncio.sleep(0.01)
+        running[job.group] -= 1
+
+    queue = JobQueue(process_job=process, events=lambda: EventBus(terminal=TERMINAL), workers=2)
+
+    async def flow():
+        await queue.start()
+        for group in ("a", "b"):
+            for n in range(5):
+                queue.enqueue(payload=n, group=group)
+        await queue.join()
+
+    asyncio.run(flow())
+    assert peak == {"a": 2, "b": 2}

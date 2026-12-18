@@ -585,6 +585,19 @@ def test_records_requires_a_limit_clause(tmp_path):
     assert "include a LIMIT clause" in output
 
 
+class NoRows:
+    async def get(self, table_name, condition):
+        return None
+
+    async def get_all(self, table_name, condition=None, limit=None):
+        if table_name != DOCUMENT_METADATA_TABLE_NAME:
+            return []
+        return [
+            {"source_id": "img-1", "file_orig_filename": "diagram.png", "file_content_type": "image/png"},
+            {"source_id": "doc-1", "file_orig_filename": "notes.txt", "file_content_type": "text/plain"},
+        ]
+
+
 def test_view_images_describes_with_the_reason(monkeypatch):
     from types import SimpleNamespace
 
@@ -594,7 +607,7 @@ def test_view_images_describes_with_the_reason(monkeypatch):
         return image
 
     llm = FakeLLM("A chart showing total sales by region.")
-    rag = SimpleNamespace(get_image=fake_get_image, llm=llm)
+    rag = SimpleNamespace(get_image=fake_get_image, llm=llm, sql_storage=NoRows())
     context = RunContext(chat_id="c", query="q", evidence=EvidenceIndex())
 
     executor = ViewImagesTool().create_executor(rag, context)
@@ -618,7 +631,7 @@ def test_view_images_reports_missing_images(monkeypatch):
         return None
 
     llm = FakeLLM("unused")
-    rag = SimpleNamespace(get_image=fake_get_image, llm=llm)
+    rag = SimpleNamespace(get_image=fake_get_image, llm=llm, sql_storage=NoRows())
     context = RunContext(chat_id="c", query="q", evidence=EvidenceIndex())
 
     executor = ViewImagesTool().create_executor(rag, context)
@@ -627,6 +640,8 @@ def test_view_images_reports_missing_images(monkeypatch):
     )
 
     assert "image not found" in output
+    # The model is told which images the chat does have.
+    assert 'Images in this chat: source_id=img-1 (file="diagram.png").' in output
 
 
 def test_a_wrong_source_error_lists_the_chats_tables(tmp_path):
@@ -647,3 +662,47 @@ def test_a_wrong_source_error_lists_the_chats_tables(tmp_path):
         tools, "perform_sql_to_document", source_id="no-such-source", sql_query="SELECT 1"
     )
     assert "Unknown source 'no-such-source'. Table sources in this chat:" in output
+
+
+def test_search_results_name_their_files(tmp_path):
+    tools, _ = build_tools(
+        tmp_path,
+        retriever_chunks=[
+            RetrievedTextChunk(
+                chunk_id="emb-1-chunk", source_id="emb-1", origin_source_id="pdf-src",
+                plugin="table", text="Table: report_table_1", score=1.0,
+            )
+        ],
+    )
+
+    output = execute(tools, "search_documents", query="sales table")
+
+    assert 'file="report_table_1.csv" from="report.pdf"' in output
+
+
+def test_view_images_accepts_a_chunk_id(tmp_path):
+    from types import SimpleNamespace
+
+    image = ImageContent(data=b"img", mime_type="image/png")
+
+    async def get_image(source_id, chat_id):
+        return image if source_id == "img-src" else None
+
+    class OneChunk:
+        async def get(self, table_name, condition):
+            return {"chunk_id": "img-chunk", "source_id": "img-src", "chat_id": "c"}
+
+        async def get_all(self, table_name, condition=None, limit=None):
+            return [{"chunk_id": "img-chunk", "source_id": "img-src", "origin_source_id": "img-src", "text": ""}]
+
+    rag = SimpleNamespace(get_image=get_image, llm=FakeLLM("A diagram."), sql_storage=OneChunk())
+    context = RunContext(chat_id="c", query="q", evidence=EvidenceIndex())
+    executor = ViewImagesTool().create_executor(rag, context)
+
+    output = asyncio.run(executor({"source_ids": ["img-chunk"], "reason": "describe"}))
+
+    assert "A diagram." in output
+    # The description is citable, under the image's real source id.
+    assert output.startswith("#[1] source_id=img-src:")
+    assert context.evidence.get(1) == ("img-src", "img-chunk")
+    assert "(Cite what you take from this description with #[1].)" in output

@@ -1,5 +1,6 @@
 from app.agent_tools.base import AgentTool
 from app.agent_tools.common import object_schema
+from app.database import DOCUMENT_METADATA_TABLE_NAME
 from app.models.chunk import RetrievedTextChunk
 
 
@@ -50,6 +51,15 @@ class SearchDocumentTool(AgentTool):
             if not chunks:
                 return "No evidence found."
 
+            # File names let the model tell results apart (an image chunk has
+            # no text at all, so its name is the only clue to what it shows).
+            source_ids = {c.source_id for c in chunks} | {c.origin_source_id for c in chunks}
+            documents = await rag_service.sql_storage.get_all(
+                DOCUMENT_METADATA_TABLE_NAME,
+                condition=lambda t: t.c.source_id.in_(source_ids),
+            )
+            names = {d["source_id"]: d["file_orig_filename"] for d in documents}
+
             lines = []
             for chunk in chunks:
                 # Register the chunk so the answer can cite it by number. The
@@ -58,11 +68,16 @@ class SearchDocumentTool(AgentTool):
                 index = context.evidence.register(
                     chunk.origin_source_id, chunk.chunk_id
                 )
+                file = names.get(chunk.source_id, "")
+                origin = names.get(chunk.origin_source_id, "")
+                where = f' file="{file}"' if file else ""
+                if origin and chunk.origin_source_id != chunk.source_id:
+                    where += f' from="{origin}"'
                 header = (
                     f"#[{index}] source_id={chunk.source_id} "
                     f"chunk_id={chunk.chunk_id} "
                     f"origin_source_id={chunk.origin_source_id} "
-                    f"plugin={chunk.plugin}"
+                    f"plugin={chunk.plugin}{where}"
                 )
                 if isinstance(chunk, RetrievedTextChunk):
                     lines.append(f"{header}\n{chunk.text}")

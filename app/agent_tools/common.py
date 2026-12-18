@@ -207,6 +207,10 @@ def run_readonly_sql(
     connection = sqlite3.connect(":memory:")
     try:
         for name, dataframe in dataframes.items():
+            # A blank sheet has no columns, and "CREATE TABLE x ()" is a
+            # syntax error that would fail every query on the workbook.
+            if len(dataframe.columns) == 0:
+                continue
             dataframe.to_sql(name, connection, index=False)
         connection.commit()
 

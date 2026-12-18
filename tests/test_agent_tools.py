@@ -718,6 +718,19 @@ def test_decode_text_handles_common_encodings():
     assert decode_text("café".encode("cp1252")) == "café"
 
 
+def test_a_blank_sheet_does_not_break_queries_on_its_workbook():
+    import pandas as pd
+
+    from app.agent_tools.common import run_readonly_sql
+
+    result, _ = run_readonly_sql(
+        {"Data": pd.DataFrame({"k": [1, 2]}), "Blank": pd.DataFrame()},
+        'SELECT SUM(k) AS total FROM "Data"',
+    )
+
+    assert result.to_dict("records") == [{"total": 3}]
+
+
 def test_ragged_csv_rows_keep_their_values():
     from app.utils.tabular import read_csv_bytes
 

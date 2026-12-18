@@ -48,6 +48,13 @@ describe("SseDecoder", () => {
         expect(frames).toEqual([{ event: "x", data: '{"ok": true}' }]);
     });
 
+    it("dispatches nothing for a keepalive comment on its own", () => {
+        const decoder = new SseDecoder();
+        expect(decoder.push(": keepalive\n\n")).toEqual([]);
+        expect(decoder.push("event: x\n: ping\n\n")).toEqual([]);
+        expect(decoder.push("event: y\ndata:\n\n")).toEqual([{ event: "y", data: "" }]);
+    });
+
     it("decodes empty frames as no events", () => {
         const decoder = new SseDecoder();
         expect(decoder.push("\n\n\n")).toEqual([]);

@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
 from app.api.auth import require_user
-from app.api.sse import sse_frame
+from app.api.sse import sse_frame, with_keepalive
 from app.api_schemas.rag import (
     ChatAnswerSchema,
     RagAnswerRequestSchema,
@@ -84,7 +84,7 @@ async def answer_stream(
                 "error", {"detail": redact(describe_run_error(exc))}
             )
 
-    return StreamingResponse(generate(), media_type="text/event-stream")
+    return StreamingResponse(with_keepalive(generate()), media_type="text/event-stream")
 
 
 @router.post("/stop", response_model=RagStopResponseSchema)

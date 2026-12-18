@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Upl
 from fastapi.responses import Response, StreamingResponse
 
 from app.api.auth import require_user
-from app.api.sse import sse_frame
+from app.api.sse import sse_frame, with_keepalive
 from app.api_schemas.chunk import RetrievedChunkSchema
 from app.api_schemas.rag import (
     DeleteFileResponseSchema,
@@ -141,7 +141,7 @@ async def ingest_stream(
         async for event in job.events.subscribe():
             yield sse_frame(event.name, event.payload)
 
-    return StreamingResponse(generate(), media_type="text/event-stream")
+    return StreamingResponse(with_keepalive(generate()), media_type="text/event-stream")
 
 
 @router.get("/ingest/jobs", response_model=ListIngestJobsResponseSchema)

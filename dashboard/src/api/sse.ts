@@ -45,7 +45,10 @@ export class SseDecoder {
             index += char === "\r" && text[index + 1] === "\n" ? 2 : 1;
             start = index;
             if (line === "") {
-                if (this.lines.length > 0) frames.push(this.consume());
+                // A block with no data (say, a keepalive comment) dispatches
+                // nothing, as the SSE spec says.
+                const frame = this.lines.length > 0 ? this.consume() : null;
+                if (frame?.hasData) frames.push(frame.frame);
             } else {
                 this.lines.push(line);
             }
@@ -64,7 +67,7 @@ export class SseDecoder {
         return [];
     }
 
-    private consume(): RawSseFrame {
+    private consume(): { frame: RawSseFrame; hasData: boolean } {
         const lines = this.lines;
         this.lines = [];
         let event = "";
@@ -81,7 +84,10 @@ export class SseDecoder {
             else if (field === "event") event = value;
             // `id`, `retry`, and unknown fields are ignored.
         }
-        return { event: event || "message", data: dataLines.join("\n") };
+        return {
+            frame: { event: event || "message", data: dataLines.join("\n") },
+            hasData: dataLines.length > 0,
+        };
     }
 }
 

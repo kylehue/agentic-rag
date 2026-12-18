@@ -50,6 +50,9 @@ async def delete_chat_records(
         )
 
 
+# Text chunks embedded per progress report (see _embed_with_progress).
+EMBED_PROGRESS_SLICE = 256
+
 class IngestionService:
     """Runs a file (and any files emitted during processing) through the hook pipeline."""
 
@@ -386,6 +389,21 @@ class IngestionService:
             file_dir="documents/",
         )
 
+
+    async def _embed_with_progress(self, texts: list[str], report) -> list[list[float]]:
+        """Embed texts in slices, reporting the running count after each, so
+        a big file's embedding stage shows progress instead of going quiet
+        for minutes. Small inputs are embedded in one call, unreported."""
+        if len(texts) <= EMBED_PROGRESS_SLICE:
+            return await self._text_embedder.embed_text(texts) if texts else []
+        vectors: list[list[float]] = []
+        for start in range(0, len(texts), EMBED_PROGRESS_SLICE):
+            vectors += await self._text_embedder.embed_text(
+                texts[start : start + EMBED_PROGRESS_SLICE]
+            )
+            report(len(vectors))
+        return vectors
+
     async def _commit(
         self,
         pending_sources: Sequence[tuple[IngestionFile, bool]],
@@ -416,10 +434,16 @@ class IngestionService:
 
         if pending_chunks and emitter:
             emitter.stage(origin_filename, "embedding", chunk_count=len(pending_chunks))
-        text_embeddings = (
-            await self._text_embedder.embed_text([chunk.text for _, chunk in text_records])
-            if text_records
-            else []
+        text_embeddings = await self._embed_with_progress(
+            [chunk.text for _, chunk in text_records],
+            lambda done: emitter.stage(
+                origin_filename,
+                "embedding",
+                chunk_count=len(pending_chunks),
+                embedded=done,
+            )
+            if emitter
+            else None,
         )
         image_embeddings = (
             await self._image_embedder.embed_images(

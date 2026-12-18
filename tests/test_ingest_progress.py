@@ -434,3 +434,26 @@ def test_groups_run_concurrently_but_each_group_is_bounded():
 
     asyncio.run(flow())
     assert peak == {"a": 2, "b": 2}
+
+
+def test_embedding_reports_progress_for_big_inputs(tmp_path):
+    from app.services.ingestion import EMBED_PROGRESS_SLICE
+
+    service, _ = _build_service(tmp_path, [])
+    reported = []
+    texts = [f"chunk {i}" for i in range(EMBED_PROGRESS_SLICE * 2 + 10)]
+
+    vectors = asyncio.run(service._embed_with_progress(texts, reported.append))
+
+    assert len(vectors) == len(texts)
+    assert reported == [EMBED_PROGRESS_SLICE, EMBED_PROGRESS_SLICE * 2, len(texts)]
+
+
+def test_small_inputs_embed_in_one_unreported_call(tmp_path):
+    service, _ = _build_service(tmp_path, [])
+    reported = []
+
+    vectors = asyncio.run(service._embed_with_progress(["a", "b"], reported.append))
+
+    assert len(vectors) == 2 and reported == []
+    assert asyncio.run(service._embed_with_progress([], reported.append)) == []

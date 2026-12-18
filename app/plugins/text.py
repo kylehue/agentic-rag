@@ -4,6 +4,7 @@ import asyncio
 import base64
 import json
 import logging
+import re
 import time
 from dataclasses import dataclass
 from io import BytesIO
@@ -151,6 +152,8 @@ class TextPlugin(Plugin):
                     context.file.filename,
                     exc_info=True,
                 )
+
+        _clean_glyph_tokens(elements)
 
         text_elements, image_positions, runs = _walk_stream(
             elements,
@@ -325,6 +328,25 @@ class TextPlugin(Plugin):
             max_characters=1500,
             overlap=200,
         )
+
+
+# pdfminer writes a glyph it can't map to text as "(cid:N)"; in practice
+# that's mostly list bullets and dingbats.
+_GLYPH_TOKEN = re.compile(r"\(cid:\d+\)")
+_LEADING_GLYPH = re.compile(r"^\s*(?:\(cid:\d+\)\s*)+")
+
+
+def _clean_glyph_tokens(elements: Sequence[Element]) -> None:
+    """Strip unmapped-glyph tokens from element text in place: one that
+    starts an element (a bullet) becomes "- ", the rest are dropped."""
+    for element in elements:
+        text = element.text
+        if not text or "(cid:" not in text:
+            continue
+        lead = _LEADING_GLYPH.match(text)
+        rest = _GLYPH_TOKEN.sub("", text[lead.end():] if lead else text)
+        rest = re.sub(r"[ \t]{2,}", " ", rest).strip()
+        element.text = f"- {rest}" if lead and rest else rest
 
 
 def _partition_via_api(

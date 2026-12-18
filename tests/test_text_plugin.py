@@ -674,3 +674,23 @@ def test_emitted_figures_carry_their_page():
 
     [figure] = asyncio.run(flow())
     assert figure.metadata == {"source_page_number": 4}
+
+
+def test_unmapped_pdf_glyphs_are_cleaned():
+    from unstructured.documents.elements import ListItem, NarrativeText
+
+    elements = [
+        ListItem(text="(cid:127) Check soil moisture."),
+        NarrativeText(text="Total (cid:3)(cid:4) 23 kg"),
+        NarrativeText(text="(cid:127)"),
+        NarrativeText(text="Plain text."),
+    ]
+
+    text_module._clean_glyph_tokens(elements)
+
+    assert [e.text for e in elements] == [
+        "- Check soil moisture.",
+        "Total 23 kg",
+        "",
+        "Plain text.",
+    ]

@@ -6,6 +6,9 @@ import { truncateArgs } from "@/lib/format";
 
 const props = defineProps<{
     steps: ToolStep[];
+    // A step without a result only spins while its run is live; after a
+    // stop or a failure it just shows no result.
+    streaming?: boolean;
 }>();
 
 // Open by default, collapsible.
@@ -68,7 +71,7 @@ function argsFull(step: ToolStep): string {
                         {{ truncateArgs(step.arguments) }}
                     </span>
                     <LoaderCircle
-                        v-if="step.result === null"
+                        v-if="step.result === null && props.streaming"
                         class="spin-icon ml-auto h-3 w-3 shrink-0 text-muted-foreground"
                     />
                 </div>

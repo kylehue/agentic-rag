@@ -79,7 +79,27 @@ export function createMarkdownRenderer(): MarkdownIt {
     });
     md.inline.ruler.before("link", "cite", citeRule);
     md.renderer.rules.cite = citeRenderer;
+    // Links in answers open in a new tab: following one in place would
+    // leave the app and drop an answer that is still streaming.
+    const renderLinkOpen =
+        md.renderer.rules.link_open ??
+        ((tokens, index, options, _env, self) =>
+            self.renderToken(tokens, index, options));
+    md.renderer.rules.link_open = (tokens, index, options, env, self) => {
+        tokens[index].attrSet("target", "_blank");
+        tokens[index].attrSet("rel", "noopener noreferrer");
+        return renderLinkOpen(tokens, index, options, env, self);
+    };
     return md;
+}
+
+let shared: MarkdownIt | null = null;
+
+// One renderer for every message (building one per message is slow, and
+// they are all configured the same).
+export function sharedMarkdownRenderer(): MarkdownIt {
+    shared ??= createMarkdownRenderer();
+    return shared;
 }
 
 export function renderMarkdown(

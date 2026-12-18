@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref } from "vue";
-import { createMarkdownRenderer, renderMarkdown } from "@/lib/markdown";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { renderMarkdown, sharedMarkdownRenderer } from "@/lib/markdown";
 
 const props = defineProps<{
     content: string;
@@ -16,7 +16,7 @@ const emit = defineEmits<{
 
 // Badge numbers come from the markers themselves (server-assigned), so no
 // refs are needed at render time; click resolution happens in the store.
-const md = createMarkdownRenderer();
+const md = sharedMarkdownRenderer();
 const html = computed(() =>
     renderMarkdown(md, props.content, props.hideCitations),
 );

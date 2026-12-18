@@ -28,6 +28,12 @@ describe("markdown rendering", () => {
         expect(html).toContain("&lt;script&gt;");
     });
 
+    it("opens links in a new tab without an opener", () => {
+        const html = render("[docs](https://example.com)");
+        expect(html).toContain('target="_blank"');
+        expect(html).toContain('rel="noopener noreferrer"');
+    });
+
     it("turns bare urls into links", () => {
         const html = render("see https://example.com/x");
         expect(html).toContain('<a href="https://example.com/x"');

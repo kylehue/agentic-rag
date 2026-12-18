@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChevronDown, LoaderCircle } from "@lucide/vue";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import type { StoredChunk } from "@/api/types";
 import { useAppStore } from "@/store/app";
 import { shortId } from "@/lib/format";
@@ -16,6 +16,11 @@ import {
 const store = useAppStore();
 
 const expanded = ref<Record<number, boolean>>({});
+// Expanded rows belong to one file.
+watch(
+    () => store.fileChunks?.originSourceId,
+    () => (expanded.value = {}),
+);
 
 const entry = computed(() =>
     store.fileChunks
@@ -24,6 +29,10 @@ const entry = computed(() =>
 );
 const chunks = computed<StoredChunk[]>(() => entry.value?.chunks ?? []);
 const loading = computed(() => entry.value?.loading === true);
+// Neither loading nor loaded: the fetch failed (the error was toasted).
+const failed = computed(
+    () => !!entry.value && !entry.value.loading && !entry.value.loaded,
+);
 
 function pageOf(chunk: StoredChunk): number | null {
     const value = chunk.metadata?.source_page_number;
@@ -61,6 +70,20 @@ function pageOf(chunk: StoredChunk): number | null {
                         class="spin-icon h-5 w-5 text-muted-foreground"
                     />
                 </div>
+                <p
+                    v-else-if="failed"
+                    class="p-6 text-center text-sm text-destructive"
+                    data-testid="chunks-error"
+                >
+                    Couldn't load this file's chunks.
+                    <button
+                        type="button"
+                        class="underline underline-offset-2"
+                        @click="store.openFileChunks(store.fileChunks.originSourceId)"
+                    >
+                        Try again
+                    </button>
+                </p>
                 <p
                     v-else-if="chunks.length === 0"
                     class="p-6 text-center text-sm text-muted-foreground"

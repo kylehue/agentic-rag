@@ -26,7 +26,7 @@ export const Toast = (props: ToastProps, { attrs, slots }: ToastCtx) =>
         {
             ...attrs,
             class: cn(
-                "pointer-events-auto relative flex w-full items-center justify-start space-x-2 rounded-md border p-4 pr-8",
+                "group/toast pointer-events-auto relative flex w-full items-center justify-start space-x-2 rounded-md border p-4 pr-8",
                 props.class,
             ),
         },

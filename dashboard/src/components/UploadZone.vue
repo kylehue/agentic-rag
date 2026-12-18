@@ -36,6 +36,7 @@ function onDrop(event: DragEvent): void {
         tabindex="0"
         @click="inputRef?.click()"
         @keydown.enter.prevent="inputRef?.click()"
+        @keydown.space.prevent="inputRef?.click()"
         @dragenter.prevent="
             dragDepth++;
             dragOver = true;
@@ -56,14 +57,14 @@ function onDrop(event: DragEvent): void {
             drag and drop
         </p>
         <p class="text-xs text-muted-foreground">
-            PDF, Office, text, slides, and spreadsheets
+            PDF, Office, text, slides, spreadsheets, and images (up to 50 MB each)
         </p>
         <input
             ref="inputRef"
             type="file"
             multiple
             class="hidden"
-            accept=".pdf,.docx,.doc,.odt,.rtf,.epub,.rst,.txt,.md,.html,.htm,.pptx,.ppt,.csv,.xlsx,.xls"
+            accept=".pdf,.docx,.doc,.odt,.rtf,.epub,.rst,.txt,.md,.html,.htm,.pptx,.ppt,.csv,.xlsx,.xls,.png,.jpg,.jpeg,.webp,.gif,.bmp,.tif,.tiff"
             data-testid="upload-input"
             @change="onInput"
         />

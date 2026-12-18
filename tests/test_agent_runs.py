@@ -7,6 +7,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from app.agent.graph import (
+    HISTORY_CHAR_BUDGET,
     INTERRUPTED_TOOL_RESULT,
     OLD_TOOL_OUTPUT_CHARS,
     TRUNCATED_ANSWER_NOTE,
@@ -193,6 +194,44 @@ def test_old_tool_outputs_are_shortened_for_the_model():
     assert tool_messages[1].content == long_output
     # The stored history itself is untouched.
     assert history[2].content == long_output
+
+
+def test_a_long_chat_drops_its_oldest_turns():
+    # 100 turns of ~4k characters each is twice the budget.
+    history = []
+    for turn in range(100):
+        history += [
+            HumanMessage(f"question {turn}"),
+            AIMessage(content="", tool_calls=[{"name": "t", "args": {}, "id": f"c{turn}"}]),
+            ToolMessage(content="x" * 1_000, tool_call_id=f"c{turn}", name="t"),
+            AIMessage(content="y" * 3_000),
+        ]
+
+    sent = model_messages(history, "prompt")[1:]
+
+    size = sum(len(str(m.content)) for m in sent)
+    assert HISTORY_CHAR_BUDGET - 5_000 < size <= HISTORY_CHAR_BUDGET
+    # Whole turns go, oldest first: it still starts at a question and ends
+    # with the latest turn, and no tool result lost its call.
+    assert isinstance(sent[0], HumanMessage)
+    assert sent[-1].content == "y" * 3_000
+    assert sent[-4].content == "question 99"
+    call_ids = {c["id"] for m in sent if isinstance(m, AIMessage) for c in m.tool_calls}
+    assert all(m.tool_call_id in call_ids for m in sent if isinstance(m, ToolMessage))
+
+
+def test_the_latest_turn_is_kept_even_when_it_alone_is_too_big():
+    history = [
+        HumanMessage("old"),
+        AIMessage(content="old answer"),
+        HumanMessage("new"),
+        AIMessage(content="", tool_calls=[{"name": "t", "args": {}, "id": "a"}]),
+        ToolMessage(content="z" * (HISTORY_CHAR_BUDGET + 1), tool_call_id="a", name="t"),
+    ]
+
+    sent = model_messages(history, "prompt")[1:]
+
+    assert [str(m.content)[:3] for m in sent] == ["new", "", "zzz"]
 
 
 def test_cut_off_answers_say_so():

@@ -37,6 +37,9 @@ MAX_TOOL_OUTPUT_CHARS = 20_000
 # full on every request. The checkpoint keeps the full text.
 RECENT_TURNS_KEPT_IN_FULL = 2
 OLD_TOOL_OUTPUT_CHARS = 1_500
+# A rough cap on the history sent to the model (~50k tokens), so a long chat
+# never outgrows the context window: the oldest whole turns are left out.
+HISTORY_CHAR_BUDGET = 200_000
 
 INTERRUPTED_TOOL_RESULT = "Interrupted: this tool call did not run."
 BUDGET_EXHAUSTED_ANSWER = (
@@ -159,8 +162,30 @@ def model_messages(messages: Sequence[BaseMessage], system_prompt: str) -> list[
                 }
             )
         compacted.append(message)
-    return [SystemMessage(system_prompt), *compacted]
+    return [SystemMessage(system_prompt), *_within_budget(compacted)]
 
+
+def _message_chars(message: BaseMessage) -> int:
+    size = len(str(message.content))
+    for call in getattr(message, "tool_calls", None) or []:
+        size += len(str(call.get("args", "")))
+    return size
+
+
+def _within_budget(history: list[BaseMessage]) -> list[BaseMessage]:
+    """Drop the oldest whole turns (a question with everything after it, up
+    to the next question) until the history fits HISTORY_CHAR_BUDGET. The
+    latest turn is always kept, and cutting at a question keeps every tool
+    call next to its result."""
+    starts = [i for i, m in enumerate(history) if isinstance(m, HumanMessage)]
+    total = sum(_message_chars(m) for m in history)
+    cut = 0
+    for start in starts[1:]:
+        if total <= HISTORY_CHAR_BUDGET:
+            break
+        total -= sum(_message_chars(m) for m in history[cut:start])
+        cut = start
+    return history[cut:]
 
 
 def build_graph(

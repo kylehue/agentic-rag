@@ -12,6 +12,7 @@ from app.api_schemas.rag import (
     RagStopRequestSchema,
     RagStopResponseSchema,
 )
+from app.core.logging import redact
 from app.dependencies import get_backbone, resolve_profile
 from app.errors.agent import ChatBusyError
 from app.errors.chat import ChatForbiddenError, ChatNotFoundError
@@ -79,7 +80,9 @@ async def answer_stream(
         except Exception as exc:
             # Headers are already sent, so the failure goes in the stream.
             logger.exception("Answer stream failed for chat %s", chat_id)
-            yield sse_frame("error", {"detail": str(exc) or type(exc).__name__})
+            yield sse_frame(
+                "error", {"detail": redact(str(exc)) or type(exc).__name__}
+            )
 
     return StreamingResponse(generate(), media_type="text/event-stream")
 

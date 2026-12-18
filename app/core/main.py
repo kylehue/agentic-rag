@@ -23,6 +23,7 @@ from app.api.rag_agent import router as rag_agent_router
 from app.core.config import settings
 from app.core.container import Backbone, build_profile
 from app.core.exceptions import register_exception_handlers
+from app.core.logging import configure_logging
 from app.core.profiles import ProfileRegistry
 
 
@@ -90,6 +91,5 @@ def create_app(backbone: Backbone | None = None, build_profile=None) -> FastAPI:
     return app
 
 
+configure_logging()
 app = create_app()
-
-logging.basicConfig(level=logging.INFO)

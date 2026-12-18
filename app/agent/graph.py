@@ -43,6 +43,13 @@ BUDGET_EXHAUSTED_ANSWER = (
     "I ran out of tool steps before I could finish. Try a narrower question, "
     "or raise the agent's tool-round limit in the chat settings."
 )
+# Added to the system prompt (the only place a system message may go) once
+# the tool budget is spent, so the final answer doesn't promise more steps.
+BUDGET_EXHAUSTED_PROMPT = (
+    "\n\nYou have used all your tool steps for this question. Answer now from "
+    "the evidence you already have. If it isn't enough, say which part you "
+    "could not check. Don't say you will look anything else up."
+)
 TRUNCATED_ANSWER_NOTE = "\n\n(The answer was cut off by the model's output limit.)"
 
 
@@ -155,6 +162,7 @@ def model_messages(messages: Sequence[BaseMessage], system_prompt: str) -> list[
     return [SystemMessage(system_prompt), *compacted]
 
 
+
 def build_graph(
     llm: LLMProvider,
     specs: list[ToolSpec],
@@ -182,13 +190,18 @@ def build_graph(
     async def model_node(state: AgentState, writer: StreamWriter) -> dict:
         within_budget = state.get("tool_rounds", 0) < max_tool_rounds
         # When the budget is exhausted, `tools` is dropped below, which forces
-        # a plain answer. No "answer now" system message is appended, because
-        # a system message mid-conversation is rejected by OpenAI ("system
-        # message must be at the beginning").
+        # a plain answer, and the system prompt says so. (A separate "answer
+        # now" message mid-conversation is rejected by OpenAI: "system message
+        # must be at the beginning".)
 
         deltas: list[RawDelta] = []
         async for delta in llm.stream_complete(
-            to_llm_messages(model_messages(state["messages"], system_prompt)),
+            to_llm_messages(
+                model_messages(
+                    state["messages"],
+                    system_prompt if within_budget else system_prompt + BUDGET_EXHAUSTED_PROMPT,
+                )
+            ),
             tools=specs if within_budget else None,
         ):
             deltas.append(delta)

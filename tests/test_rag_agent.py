@@ -247,6 +247,10 @@ def test_budget_exhausted_call_has_no_trailing_system_message():
     roles = [message.role for message in llm.calls[-1]]
     assert roles.count("system") == 1
     assert roles[0] == "system"
+    # The one system message tells the model its tool steps are used up, so
+    # the answer doesn't promise to look anything else up.
+    assert "used all your tool steps" in str(llm.calls[-1][0].content)
+    assert "used all your tool steps" not in str(llm.calls[0][0].content)
 
 
 def test_ask_continues_the_conversation_on_a_chat():

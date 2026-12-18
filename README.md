@@ -65,14 +65,13 @@ https://github.com/user-attachments/assets/6a188067-d639-47d0-8653-211868a2e979
 
 ### Environment Configuration
 
-Create a `.env` file in the root directory:
+Create a `.env` file in the root directory. The LLM is any OpenAI-compatible endpoint (OpenAI by default):
 
 ```env
 OPENAI_API_KEY=key
-# or
-GOOGLE_API_KEY=key
-# or
-OPENROUTER_API_KEY=key
+# Optional: another OpenAI-compatible endpoint and model (e.g. OpenRouter).
+OPENAI_BASE_URL=https://openrouter.ai/api/v1
+OPENAI_MODEL=openai/gpt-4o-mini
 ```
 
 Add this too if you use the hosted Unstructured API:
@@ -80,6 +79,24 @@ Add this too if you use the hosted Unstructured API:
 ```env
 UNSTRUCTURED_API_KEY=your-unstructured-key
 ```
+
+No MCP server is configured by default. To give the agent external tools (such as web search), list them as JSON. They see the agent's tool calls, so only add servers you trust with your users' questions:
+
+```env
+MCP_SERVERS=[{"name": "parallel", "url": "https://search.parallel.ai/mcp"}]
+```
+
+Other settings worth knowing:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `CORS_ORIGINS` | the dashboard's dev origins | Browser origins allowed to use the session cookie. |
+| `SESSION_COOKIE_SECURE` | `false` | Set when served over HTTPS. |
+| `SESSION_TTL_SECONDS` | 30 days | How long a login lasts. |
+| `REGISTRATION_ENABLED` | `true` | Whether anyone can sign up. |
+| `ALLOW_PRIVATE_NETWORK_URLS` | `false` | Let chats point their LLM or MCP servers at private addresses (e.g. a local Ollama). |
+| `MAX_UPLOAD_BYTES` / `MAX_UPLOAD_FILES` | 50 MB / 20 | Upload limits per file and per request. |
+| `INGEST_WORKERS` | 2 | Files ingested at once per chat. |
 
 `app/core/config.py` is the source of truth for all settings: model names, storage paths, the retrieval size, and the list of MCP servers. `app/core/container.py` builds the pipeline (a shared backbone plus a per-chat profile), and `app/core/main.py` is the FastAPI app factory.
 
@@ -92,7 +109,7 @@ pip install -r requirements.txt
 python -m run
 ```
 
-The server listens on port 8000 with reload enabled for development, and the interactive API docs are at `http://localhost:8000/docs`.
+The server listens on `127.0.0.1:8000` with reload enabled for development (`HOST`, `PORT` and `RELOAD=0` change that), and the interactive API docs are at `http://localhost:8000/docs`.
 
 ### Talking to it
 
@@ -119,10 +136,10 @@ docker compose up --build
 
 `compose.yaml` defines two services:
 
-- `api`: builds the image from `Dockerfile` (which bundles Unstructured's system dependencies), exposes port 8000 on the internal network, reads your `.env`, and mounts `./.storage` and `./.models` so the app's data and local model cache persist on the host (assuming the app stays self-hosted).
-- `caddy`: a reverse proxy that publishes ports 80 and 443 and forwards requests to the `api` service on port 8000.
+- `api`: builds the image from `Dockerfile` (which bundles Unstructured's system dependencies), exposes port 8000 on the internal network only, reads your `.env`, and mounts `./.storage` and `./.models` so the app's data and local model cache persist on the host. It runs as an unprivileged user with uid 1000 (`APP_UID` build arg), so those two folders must be writable by that uid.
+- `web`: builds the dashboard and serves it with Caddy on ports 80 and 443. Caddy also proxies `/api/*` to the `api` service, so the browser talks to one origin and the session cookie just works. It caps request bodies at 1 GB and streams server-sent events without buffering.
 
-> The Caddy host is set by the `CADDY_HOST` variable in your `.env` (the `Caddyfile` reads it as `{$CADDY_HOST}`); it is currently `localhost`. Change it to your real domain.
+> The host name comes from the `CADDY_HOST` variable in your `.env` (`localhost` when unset). Set it to your real domain; Caddy then gets a certificate for it.
 
 ## Architecture
 
@@ -179,11 +196,11 @@ You upload a file, and the pipeline does the following:
 1. Every registered plugin is asked whether it handles the file. If none does, ingestion fails for an uploaded file (an emitted file is skipped with a warning).
 2. The plugins that handle it run concurrently. Each one parses the file and returns searchable chunks, and each can hand off derived files (for example, a table found inside a pdf) back into the pipeline.
 3. Every derived file goes through the same steps recursively, so a file's whole subtree is processed before the pipeline moves on.
-4. Nothing is saved while the tree is walked. Once every file in the tree has processed successfully, the pipeline commits everything in one step: it stores the files, embeds and stores the chunks, and writes the chunk records. If any file fails, nothing is saved.
+4. Nothing is saved while the tree is walked. Once every file in the tree has processed successfully, the pipeline commits: it embeds the chunks first (no side effects yet), then stores the files and vectors, then writes every document and chunk record in one SQL transaction. If anything fails, the files and vectors already written are removed again, so a failed ingest leaves nothing behind.
 
 A document's content ends up in three stores: the original and derived files in the file store, one vector per chunk in the vector store, and one record per chunk (text and metadata) in the SQL store, which also powers the lexical search.
 
-**In the background, with live progress.** `POST /rag/ingest` does not block on the work: it enqueues one job per file and returns the job ids immediately. A small worker pool (`INGEST_WORKERS`, default 2) runs jobs in parallel, so the files of a single upload batch ingest concurrently. As a job runs it publishes progress events to a per-job, replayable in-memory bus, which `GET /rag/ingest/stream?job_id=...` serves as a server-sent event stream. The events have two layers: pipeline stages (`started`, `stage`, `file_done`, `done` / `error`) and fine-grained `plugin_state` events that plugins report themselves. A client that connects mid-job replays the frames already emitted, so progress is never lost. `GET /rag/ingest/jobs?chat_id=...` lists a chat's jobs (one per file) with the progress buffered so far, which is how a client that closed (and then returned) sees where its ingests stand.
+**In the background, with live progress.** `POST /rag/ingest` does not block on the work: it enqueues one job per file and returns the job ids immediately. One queue serves every chat, with up to `INGEST_WORKERS` (default 2) jobs running at once per chat, so the files of a single upload batch ingest concurrently and one chat's big upload doesn't hold up another. The queue lives on the shared backbone, so changing a chat's settings mid-ingest doesn't touch its jobs. As a job runs it publishes progress events to a per-job, replayable in-memory bus, which `GET /rag/ingest/stream?job_id=...` serves as a server-sent event stream. The events have two layers: pipeline stages (`started`, `stage`, `file_done`, `done` / `error`) and fine-grained `plugin_state` events that plugins report themselves. A client that connects mid-job replays the frames already emitted, so progress is never lost. `GET /rag/ingest/jobs?chat_id=...` lists a chat's jobs (one per file) with the progress buffered so far, which is how a client that closed (and then returned) sees where its ingests stand. Jobs live in memory: finished ones are kept for an hour (their file bytes are released as soon as they finish), and a cancelled job (its chat was deleted) ends with an `error` event.
 
 ### Retrieval Pipeline
 
@@ -206,7 +223,7 @@ Retrieval runs three searches in parallel and merges their rankings:
 - **Text lexical search** runs full-text search (FTS5) over the chunk text in SQL.
 - **Image semantic search** embeds the question with the image embedder's text encoder (CLIP) and finds the nearest image-chunk vectors in the image collection.
 
-The rankings are combined with Reciprocal Rank Fusion (RRF). RRF merges ranks instead of scores, so the searches contribute to one list even though they measure relevance differently. The retrievers fetch a **wide** candidate pool (50 each, fused to 50); that pool is then **re-ranked** by a cross-encoder reranker, which scores each (question, text-chunk) pair directly and reorders the text candidates by true relevance. Image chunks have no text to score, so they keep the retrievers' ranking, and the two rankings are merged back together with RRF (rank-based, so the two score systems are never mixed). The result is then **de-duplicated by `key`** (at most one chunk per non-null key, so an image and its description occupy a single slot) and capped at the final `RETRIEVAL_TOP_K` (default 5). Those top chunks pass through a plugin finalization step (see Plugin Lifecycle) before they are returned.
+The rankings are combined with Reciprocal Rank Fusion (RRF). RRF merges ranks instead of scores, so the searches contribute to one list even though they measure relevance differently. The retrievers fetch a **wide** candidate pool (50 each, fused to 50); that pool is then **re-ranked** by a cross-encoder reranker, which scores each (question, text-chunk) pair directly and reorders the text candidates by true relevance. Image chunks have no text to score, so they keep the retrievers' ranking, and the two rankings are merged back together with RRF (rank-based, so the two score systems are never mixed). The result is then **de-duplicated by `key`** (at most one chunk per non-null key, so an image and its description occupy a single slot) and capped at the final `RETRIEVAL_TOP_K` (default 10). Those top chunks pass through a plugin finalization step (see Plugin Lifecycle) before they are returned.
 
 ### Answer Generation
 
@@ -237,18 +254,20 @@ The agent's built-in tools are read-only lookups over the RAG system. They know 
 - `search_documents`: hybrid retrieval over the corpus, through the same path the `/rag/retrieve` endpoint uses. Each result is shown with its citation number and its ids (`source_id`, `chunk_id`, `origin_source_id`) plus its text.
 - `validate_chunk_as_structured_data`: given a source id, reports whether the source is tabular and, if so, returns its table schema(s) as an array, one entry per sheet. The schemas come from the stored chunk metadata, so no table data is read.
 - `perform_sql_to_document`: runs the model's targeted SQL (sqlite dialect) against a source's tabular data. The source's file is loaded into a throwaway in-memory database (one table per sheet, so a workbook's sheets can be JOINed in one query). The model is told to add a LIMIT so it only fetches the rows it needs. This is the only tool that reads table data.
-- `perform_sql_to_document_records`: read-only SELECT over the stored chunk and document records, bounded to the chat.
+- `perform_sql_to_document_records`: read-only SELECT over the stored chunk and document records. It runs on a throw-away copy holding only the current chat's rows, never on the application database, so no query can see another chat or the users and session tables.
+
+Both SQL tools run in a worker thread under an SQLite authorizer that only allows reads (so `ATTACH`, `VACUUM INTO` and writes are refused), stop after 10 seconds, and return at most 200 rows. Any tool call times out after 120 seconds, and tool output is cut at 20,000 characters.
 - `view_images`: given image `source_id`s, loads the images and asks the vision LLM to describe them, focused on a `reason` the model supplies.
 
-The RAG tools are grouped into one `AgentToolset` (the `rag_toolset`), which carries the cross-tool orchestration as guidance (find the source with `search_documents`; for tabular answers, `validate_chunk_as_structured_data` to learn the schema then `perform_sql_to_document` to run SQL; `view_images` for image results). Each tool's own description stays decoupled and describes only itself. The system prompt's tools section is generated from the toolset, so the prompt can never list a tool the agent does not have or miss one it does.
+The RAG tools are grouped into one `AgentToolset` (the `rag_toolset`), which carries the cross-tool orchestration as guidance (find the source with `search_documents`; for tabular answers, `validate_chunk_as_structured_data` to learn the schema then `perform_sql_to_document` to run SQL; `view_images` for image results). Each tool's own description stays decoupled and describes only itself. The system prompt's tools section is generated from the toolset, and the prompt is built for every run rather than stored in the thread, so it always lists exactly the tools the chat has now (for example after an MCP server is added).
 
-**Citations.** The agent answers only from tool output, and it cites by a small index rather than retyping an id. Each run gets a fresh evidence index; the chunk-surfacing tools register the chunks they return and show them to the model with a citation number (`[1]`, `[2]`, ...) alongside their ids. The model cites the evidence it uses by that number, and the engine resolves those numbers back to real `{chunk_id, origin_source_id}` pairs, storing the result on the answer so it persists. `RagAnswer.chunk_refs` therefore holds exactly the chunks the answer cites. Because the model cites by a small number rather than an id, a citation cannot be wrong by transcription.
+**Citations.** The agent answers only from tool output, and it cites by a small index rather than retyping an id. The evidence index belongs to the chat: it is saved in the thread's state, so a number keeps meaning the same chunk for the whole conversation and the model can cite evidence from an earlier turn; the chunk-surfacing tools register the chunks they return and show them to the model with a citation number (`[1]`, `[2]`, ...) alongside their ids. The model cites the evidence it uses by that number, and the engine resolves those numbers back to real `{chunk_id, origin_source_id}` pairs, storing the result on the answer so it persists. `RagAnswer.chunk_refs` therefore holds exactly the chunks the answer cites. Because the model cites by a small number rather than an id, a citation cannot be wrong by transcription.
 
 **MCP tools.** The agent can also call tools exposed by external MCP servers. `MCP_SERVERS` in the config lists them; the composition root builds a client from that list, and the lifespan connects it (a server that fails to connect is skipped with a warning, so the app still starts). Each server's tools are namespaced as `{server}__{tool}` so they can never shadow a built-in, and merged into the agent's tool list on `initialize()`. The MCP SDK is imported lazily, so the app runs without it when no servers are configured.
 
-**Streaming.** The run is forwarded as events: a token event per streamed token, a tool-call event per tool the model requests, a tool-result event per result, and a final answer event. `POST /rag/answer/stream` serves these as server-sent events (`answer_delta` frames as the answer types out, `tool_call` / `tool_result` frames while the agent works, then a final `answer` frame with the full answer JSON).
+**Streaming.** The run is forwarded as events: a token event per streamed token, a tool-call event per tool the model requests, a tool-result event per result, and a final answer event. `POST /rag/answer/stream` serves these as server-sent events (`answer_delta` frames as the answer types out, `tool_call` / `tool_result` frames while the agent works, then a final `answer` frame with the full answer JSON). If the run fails, the stream ends with an `error` frame (`{"detail": ...}`) instead. A chat runs one answer at a time: a second ask while one is in flight gets a 409.
 
-**Stopping.** The service tracks each chat's in-flight run, so `POST /rag/stop` can interrupt a running answer, abandoning it mid-way. The chat's checkpoint keeps whatever step had completed, so the next question resumes or starts fresh on the thread.
+**Stopping.** The service tracks each chat's in-flight run, so `POST /rag/stop` can interrupt a running answer, abandoning it mid-way. The chat's checkpoint keeps whatever step had completed. Asking the same question again resumes that run; any other question closes it (tool calls left without a result get an "interrupted" result, as providers require) and is answered normally.
 
 **Conversation.** The conversation lives in the chat, not in the request: each chat is a durable thread on the agent's checkpointer, so follow-ups resolve against earlier turns even after a server restart (see [Users and Chats](#users-and-chats)).
 
@@ -258,9 +277,9 @@ The RAG tools are grouped into one `AgentToolset` (the `rag_toolset`), which car
 
 A small, self-contained auth domain (its own service, tables, and API module, decoupled from the RAG services). Sessions are cookie based:
 
-- `POST /auth/register` with `{"username", "password"}` creates a user (passwords stored as bcrypt hashes).
-- `POST /auth/login` verifies the credentials and sets the `auth_token` session cookie (HttpOnly, SameSite=Lax, Secure when `SESSION_COOKIE_SECURE`). The token it carries is opaque and stored only as a hash.
-- `POST /auth/logout` clears the cookie.
+- `POST /auth/register` with `{"username", "password"}` creates a user (passwords stored as bcrypt hashes). Usernames are 3 to 64 letters, digits, dots, dashes or underscores; passwords are 8 characters to 72 bytes (bcrypt's limit). `REGISTRATION_ENABLED=false` turns sign-up off.
+- `POST /auth/login` verifies the credentials and sets the `auth_token` session cookie (HttpOnly, SameSite=Lax, Secure when `SESSION_COOKIE_SECURE`). The token is a random 256-bit value stored only as its SHA-256 digest, and it expires after `SESSION_TTL_SECONDS`. After 5 failed logins for one username from one client in 5 minutes, further attempts get a 429.
+- `POST /auth/logout` revokes the session and clears the cookie.
 - `GET /auth/me` returns the user of the session.
 
 The RAG and chat endpoints require the session cookie. The `require_user` dependency in `app/api/auth.py` is the only seam between the auth domain and the rest of the API.
@@ -269,11 +288,12 @@ The RAG and chat endpoints require the session cookie. The `require_user` depend
 
 A chat is a user's working space, and the unit of both the corpus and the conversation:
 
-- **Ownership and auto-creation.** Every RAG endpoint takes an optional `chat_id`; without one, a chat is created for the calling user, and the response returns the id. Using someone else's chat id is a 403.
+- **Ownership and auto-creation.** `POST /rag/ingest` and the answer endpoints take an optional `chat_id`; without one, a chat is created for the calling user, and the response returns the id. The read and delete endpoints (`/rag/files`, `/rag/ingest/jobs`, `/rag/retrieve`, ...) need a `chat_id` (400 without one). Using someone else's chat id is a 403.
 - **Corpus scope.** Ingesting into a chat stamps the chat id onto the file's records and its chunks (and the chunks' vector metadata), so retrieval is bounded to the chat natively: the vector leg filters the index by chat and the lexical leg filters the SQL rows. A fresh chat has an empty corpus.
 - **Conversation thread.** The chat id is the agent's langgraph thread id. The graph runs on a checkpointer (durable SQLite in `AGENT_LOCAL_STORAGE_DIR`, `.storage/agent` by default), so the conversation's messages persist across questions and server restarts. `GET /chats` lists a user's chats (with their ingested sources) so they can go back to an old one. `GET /chats/{chat_id}/messages` returns the full conversation, in the same order and shape it was streamed.
-- **Resume.** If a run stops before answering (for example the process dies), the next ask on that chat resumes from the checkpoint instead of starting over.
-- **Delete.** `DELETE /chats/{chat_id}` removes the chat entirely: its files, chunks, vectors, and conversation history.
+- **Resume.** If a run stops before answering (for example the process dies), asking the same question again resumes it from the checkpoint; a different question starts a new run (see Stopping).
+- **Files.** `GET /rag/files/{source_id}` returns a file's metadata and a `link` to `GET /rag/files/{source_id}/content`, which serves the bytes to the owner (inline, or as a download with `?download=true`). Responses carry a sandbox CSP, and HTML, SVG and XML are served as plain text, so an uploaded file can't run script on the API's origin.
+- **Delete.** `DELETE /chats/{chat_id}` removes the chat entirely: it stops the chat's answer and ingest jobs, then deletes its files, chunks, vectors, conversation history, and saved config.
 
 ## Plugin Lifecycle
 
@@ -342,7 +362,7 @@ Chunk and source persistence is not a runtime action. The ingestion service pers
 
 Plugins can emit files so embedded content is processed as its own document:
 
-1. A plugin calls `runtime.emit_file(filename, content_type, file_bytes, description=None)` while handling `on_ingestion_process`. This builds a new `IngestionFile` with its own auto-generated `source_id`.
+1. A plugin calls `runtime.emit_file(filename, content_type, file_bytes, description=None, metadata=None)` while handling `on_ingestion_process`. This builds a new `IngestionFile` with its own auto-generated `source_id`. `metadata` is stamped on every chunk produced from the emitted file (and from anything it emits in turn), with the chunk's own keys winning; the text plugin uses it to record the page each figure and table came from. A parent's chunk metadata is never passed down.
 2. After the hook completes, the ingestion service runs each emitted file back through the pipeline, passing the emitting file as the `parent_file`: a full pipeline run, a distinct source. Each emitted file is also stored (with `is_origin = False`), so embedded content is persisted alongside the original upload.
 3. The emitted file is offered to all plugins again, and the one(s) that accept it process it.
 
@@ -406,8 +426,11 @@ The code lives under `app/`, grouped by concern:
 The test suite lives in `tests/` and runs with:
 
 ```bash
+pip install -r requirements-dev.txt
 python -m pytest tests
 ```
+
+The dashboard has its own unit tests (`npm test` in `dashboard/`) and Playwright end-to-end tests (`npm run e2e`, which need the backend running). CI runs the backend tests and the dashboard's type check, build and unit tests on every push.
 
 It exercises the auth and chat services (against real local SQLite), the plugin lifecycle and the built-in plugins, the ingestion and retrieval pipelines end to end (real local storage with stubbed external calls), chat-scoped retrieval and tools, the LLM strategies, and the RAG agent (tools, the tool-calling loop, streaming, citation parsing, and chat continuity/resume on a checkpointer) with scripted fake LLMs.
 
@@ -425,7 +448,7 @@ Two real datasets from HuggingFace are used, one per gradeable path:
 For every question it grades four things:
 
 - **Retrieval** - does `RagService.retrieve(query, chat)` surface the right source? Recall@5/@10, MRR, and nDCG@5 over the golden source id.
-- **Answer** - is the text correct? SQuAD: exact match and F1 (span-style, short golds) plus an LLM judge for semantic correctness and faithfulness (the honest signal, since the system answers in full sentences). Spider: exact table match, every ground-truth result value must appear in the answer.
+- **Answer** - is the text correct? SQuAD: exact match and F1 (span-style, short golds) plus an LLM judge for semantic correctness and faithfulness (the honest signal, since the system answers in full sentences). Spider: exact table match, every ground-truth result value must appear in the answer (citation markers are ignored).
 - **Citations** - do the resolved `#[n]` markers point at the right source? Precision/recall/F1 of cited origin ids against the gold, plus a grounded rate.
 - **Ops** - latency, tool rounds, the tool histogram, and how much SQL ran.
 
@@ -442,6 +465,8 @@ python -u -m eval.run_eval
 Ingestion is the slow part (each table triggers an LLM workbook-analysis call, about a minute each). The run is crash-safe and resumable: each question is appended to disk as it is scored, and a re-run skips what is already done, so an OOM or Ctrl-C loses no progress. Results land in `eval/data/work/results/` (a per-question `squad.json` / `spider.json` plus `summary.json`).
 
 ### Results (48 SQuAD + 40 Spider)
+
+> These numbers predate two fixes that affect them: the Spider table match counted citation markers like `#[3]` as answer values (so 0.85 may be inflated), and citation numbers used to restart every turn. Re-run the eval before comparing against them.
 
 | Metric | SQuAD | Spider |
 |---|---|---|
@@ -468,37 +493,43 @@ Each chat runs on its own **profile**: a `RagService` + `RagAgentService` + `Mcp
 
 - Per-chat Chroma collections (`<chat>_text`, `<chat>_image`), so different chats can use different embedder models in the same database.
 - The chat's `RagService` (ingestion + retrieval), `RagAgentService` (tools + MCP + its conversation thread), and `McpClient` (one MCP connection per configured server).
-- The chat's ingest queue (per-chat `JobQueue`, bounded by `INGEST_WORKERS`).
+- Nothing else: ingest jobs live on the backbone's shared queue, so rebuilding a profile never touches them.
 
 ### What profiles share (the backbone)
 
 - The storages: file, SQL, and the Chroma client (the database).
 - `AuthService` and `ChatService`.
 - One agent checkpointer (`SharedCheckpointer`): every profile's `RagAgentService` runs on it, keyed by `thread_id = chat_id`.
-- A cache of heavy model instances, keyed by `(type, model)` so chats that use the same embedder/reranker share one loaded model.
+- A cache of heavy model instances, keyed by `(type, model)` so chats that use the same embedder/reranker share one loaded model (a chat's batch size doesn't load another copy).
+- The ingest queue.
+
+At most 64 profiles stay alive; the least recently used idle ones are closed (and rebuilt on the chat's next request). Each chat has its own lock, so building one chat's profile (which can load models and connect to MCP servers, each with a 15-second timeout) never blocks other chats.
 
 ### The API surface
 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/chats/{chat_id}/config` | The chat's effective pipeline config (secrets masked). |
-| PUT | `/chats/{chat_id}/config` | Apply a partial config change (LLM, MCP servers, `top_k`, etc.), build and swap the profile, persist. |
+| PUT | `/chats/{chat_id}/config` | Apply a partial config change (LLM, MCP servers, `top_k`, etc.), build and swap the profile, persist. The new profile is built before the old one is touched, so a bad model name (400) leaves the chat as it was; the old profile closes once its in-flight answer is done. |
 
 All other RAG endpoints (`/rag/ingest`, `/rag/answer`, `/chats/{id}/messages`, etc.) resolve the request's chat to its profile automatically (via `app/dependencies.py`'s `resolve_profile`), so a client reconfigured the chat and it takes effect on the next request.
 
-The dashboard exposes these as a **Settings** sheet (the gear icon in the chat header): it reads the chat's effective config, lets you edit the LLM, MCP servers, retrieval sizes, partition strategy, agent rounds, and model names, and sends back only the changed fields. The server reconfigures the profile and persists it; a "Reset" button restores the last-saved values, and the embedder-lock conflict (409) is shown inline.
+The dashboard exposes these as a **Settings** sheet (the gear icon in the chat header, enabled once the chat exists): it reads the chat's effective config, lets you edit the LLM, MCP servers, retrieval sizes, partition strategy, agent rounds, and model names, and sends back only the changed fields. The server reconfigures the profile and persists it; a "Reset" button restores the last-saved values, and the embedder-lock conflict (409) is shown inline.
 
 The dashboard UX notes:
 - The LLM model field is free-form (any model on the OpenAI-compatible endpoint) with a datalist of common suggestions; the text embedder, image embedder, and reranker are **dropdowns** constrained to the models fastembed can load.
 - The text partition strategy dropdown shows a short explanation of each option (`fast` / `hi_res` / `ocr_only`) below the field.
-- The embedder and reranker dropdowns are **disabled with a visible lock note** once the chat has ingested files (the collection is homogeneous, so switching would corrupt retrieval). The Unstructured API key stays editable (it affects future ingestion, not stored vectors).
-- The ingestion settings (strategy + Unstructured API) are also surfaced in the **Sources panel**, so you can tune partitioning right where you upload files; it shares the same config store as the settings sheet, so both stay consistent. Saving there applies to future files only.
+- The embedder dropdowns are **disabled with a visible lock note** once the chat has (or is ingesting) files (the collection is homogeneous, so switching would corrupt retrieval). The reranker only reorders results, so it stays editable, and so does the Unstructured API key (it affects future ingestion, not stored vectors).
+- The form checks the same limits as the server (number ranges, URLs, MCP names, header JSON) and keeps Save disabled until they pass.
+- The ingestion settings (strategy + Unstructured API) are also surfaced in the **Sources panel**, so you can tune partitioning right where you upload files. Its Save sends only those fields, so unsaved edits in the settings sheet aren't saved with them. Saving there applies to future files only.
 
 ### The config
 
 `PipelineConfig` (in `app/api_schemas/config.py`) is the full effective pipeline. Every field is optional when updating (`PipelineConfigUpdate`): the provided ones overlay the chat's current config, and the rest keep their values. Missing fields on a fresh chat fall back to the server defaults (from `Settings`).
 
-The text and image embedder models are **locked** per chat after its first ingest: changing them would leave the collection with mixed-vector-space data. A change then returns a 409 (`ConfigConflictError`); change them only before any ingestion, or delete the chat and start over.
+The text and image embedder models are **locked** per chat after its first ingest (and while one is running): changing them would leave the collection with mixed-vector-space data. A change then returns a 409 (`ConfigConflictError`); change them only before any ingestion, or delete the chat and start over. Model names must be ones fastembed can load, and the image model must be a CLIP model the server can pair with its text encoder (otherwise text questions could never match image vectors).
+
+**Secrets.** API keys and MCP headers come back masked (`****`), and sending the mask back means "unchanged". Server keys are never copied into a chat's config: a chat without its own LLM key uses the server's key only while it talks to the server's default endpoint. Changing a chat's LLM `base_url`, or an MCP server's URL, drops the stored key or headers unless new ones are sent with the change, so a secret meant for one host never reaches another. New URLs must be http(s) and can't point at loopback, private or link-local addresses unless `ALLOW_PRIVATE_NETWORK_URLS` is set. Numeric fields have upper bounds (`retrieval_top_k` 50, `candidate_pool_size` 500, `agent_max_tool_rounds` 50, `embedding_batch_size` 512).
 
 ### Persistence
 
@@ -508,7 +539,7 @@ A chat's effective config is stored in `__chat_configs__` (one row per chat, key
 
 The pipeline is a hybrid (dense + lexical) that fuses with RRF, then a cross-encoder **reranker** re-orders the candidate pool, then the top `retrieval_top_k` are kept. A useful mental model when a chunk "should be found" but isn't:
 
-- The dense and lexical legs usually surface the right chunk. The reranker is what can overturn the fusion order. For long, keyword-dense chunks (e.g. a table chunk carrying a 100-row sample), the cross-encoder's relevance scores are often nearly tied, so a long, keyword-stuffed query can push the right chunk just below the `top_k` cutoff.
+- The dense and lexical legs usually surface the right chunk. The reranker is what can overturn the fusion order. For long, keyword-dense chunks (e.g. a table chunk carrying its description and sample rows), the cross-encoder's relevance scores are often nearly tied, so a long, keyword-stuffed query can push the right chunk just below the `top_k` cutoff.
 - Two levers help: (1) keep the query natural-language rather than a bag of keywords, and (2) raise `retrieval_top_k` (and/or `candidate_pool_size`) if the corpus is large and you want a wider final answer set. Both are per-chat and editable in the dashboard.
 - If the correct chunk is missing entirely (not just mis-ranked), check the leg it should have come from: the dense leg needs the chunk in the right per-chat Chroma collection (embedder locked after ingest), and the lexical leg needs the query terms to match the FTS index (a stopword-heavy query can still match on the discriminating terms).
 

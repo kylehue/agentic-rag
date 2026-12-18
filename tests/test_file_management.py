@@ -343,25 +343,22 @@ def test_get_file_metadata_returns_the_document(tmp_path):
     assert missing is None
 
 
-def test_get_file_link_returns_a_serveable_link(tmp_path):
+def test_get_file_bytes_is_scoped_to_the_chat(tmp_path):
     service, sql_storage, file_storage, _ = build_service(tmp_path)
 
     async def flow():
         await sql_storage.create_tables()
         await seed_tree(sql_storage, file_storage, FakeVectorStorage())
-        link = await service.get_file_link("origin-1")
-        missing = await service.get_file_link("nope")
+        document = await service.get_file_metadata("origin-1")
+        own = await service.get_file_bytes("origin-1", document["chat_id"])
+        other = await service.get_file_bytes("origin-1", "someone-elses-chat")
+        missing = await service.get_file_bytes("nope")
         await sql_storage.close()
-        return link, missing
+        return own, other, missing
 
-    link, missing = asyncio.run(flow())
-    assert link is not None and link.startswith("/files/")
-    assert missing is None
-
-
-def test_local_file_storage_create_link_is_by_stored_name(tmp_path):
-    storage = LocalFileStorage(storage_dir=tmp_path / "file")
-    assert storage.create_link(f"{tmp_path}/file/documents/abc123.pdf") == "/files/abc123.pdf"
+    own, other, missing = asyncio.run(flow())
+    assert own is not None
+    assert other is None and missing is None
 
 
 # --- RagService delegation ---
@@ -421,11 +418,11 @@ def test_rag_service_delegates_file_metadata_and_link(tmp_path):
         await sql_storage.create_tables()
         await seed_tree(sql_storage, file_storage, vector_storage)
         meta = await rag.get_file_metadata("origin-1")
-        link = await rag.get_file_link("origin-1")
+        data = await rag.get_file_bytes("origin-1")
         await sql_storage.close()
-        return meta, link
+        return meta, data
 
-    meta, link = asyncio.run(flow())
+    meta, data = asyncio.run(flow())
 
     assert meta is not None and meta["source_id"] == "origin-1"
-    assert link is not None and link.startswith("/files/")
+    assert data is not None

@@ -314,14 +314,6 @@ class IngestionService:
             condition=lambda t: t.c.source_id == source_id,
         )
 
-    async def get_file_link(self, source_id: str) -> str | None:
-        """The URL at which one stored file can be retrieved, or None if the
-        file is absent."""
-        document = await self.get_file_metadata(source_id)
-        if document is None:
-            return None
-        return self._file_storage.create_link(document["file_path"])
-
     async def get_file_bytes(self, source_id: str, chat_id: str | None = None) -> bytes | None:
         """A stored file's bytes, scoped to the chat, or None."""
         document = await self.get_file_metadata(source_id)

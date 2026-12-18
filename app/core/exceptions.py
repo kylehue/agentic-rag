@@ -27,7 +27,7 @@ def register_exception_handlers(app: FastAPI):
         exc: InvalidDocumentError,
     ):
         return JSONResponse(
-            status_code=404,
+            status_code=400,
             content={
                 "detail": str(exc),
             },

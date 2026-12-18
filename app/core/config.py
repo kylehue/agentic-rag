@@ -76,8 +76,14 @@ class Settings(BaseSettings):
     # Whether anyone can create an account through /auth/register.
     REGISTRATION_ENABLED: bool = True
 
-    # How many ingest jobs the background queue runs concurrently (one job
-    # per file, so a batch's files ingest in parallel up to this limit).
+    # Upload limits, per file and per request. Put a matching body-size limit
+    # on the reverse proxy too: the server parses the multipart body before
+    # it can check.
+    MAX_UPLOAD_BYTES: int = 50 * 1024 * 1024
+    MAX_UPLOAD_FILES: int = 20
+
+    # How many ingest jobs run at once per chat (one job per file, so a
+    # batch's files ingest in parallel up to this limit).
     INGEST_WORKERS: int = 2
 
     # MCP servers the agent connects to (client direction); pydantic-settings

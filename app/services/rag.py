@@ -235,9 +235,11 @@ class RagService:
         """The document record for one stored file, or None if absent."""
         return await self._ingestion_service.get_file_metadata(source_id)
 
-    async def get_file_link(self, source_id: str) -> str | None:
-        """The URL at which one stored file can be retrieved, or None."""
-        return await self._ingestion_service.get_file_link(source_id)
+    async def get_file_bytes(
+        self, source_id: str, chat_id: str | None = None
+    ) -> bytes | None:
+        """A stored file's bytes, scoped to the chat, or None."""
+        return await self._ingestion_service.get_file_bytes(source_id, chat_id)
 
     async def get_image(
         self, source_id: str, chat_id: str | None = None

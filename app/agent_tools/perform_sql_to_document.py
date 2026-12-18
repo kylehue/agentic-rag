@@ -105,6 +105,8 @@ class PerformSqlToDocumentTool(AgentTool):
                 if markers
                 else ""
             )
-            return f"Tables: {', '.join(labels)}\n\n{body}{note}{cite}"
+            # Naming the file lets the model notice it queried the wrong one.
+            filename = document.get("file_orig_filename") or ""
+            return f"File: {filename}. Tables: {', '.join(labels)}\n\n{body}{note}{cite}"
 
         return execute

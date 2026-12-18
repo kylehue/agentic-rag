@@ -313,6 +313,8 @@ def test_validate_csv_returns_one_schema(tmp_path):
         {"name": "amount", "type": "INTEGER"},
     ]
     assert output[0]["row_count"] == 2
+    # Each entry names its file, so a wrong source pick is visible.
+    assert output[0]["file"] == "sales.csv"
 
 
 def test_validate_workbook_returns_one_schema_per_sheet(tmp_path):

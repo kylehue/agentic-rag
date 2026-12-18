@@ -45,10 +45,14 @@ class ValidateChunkAsStructuredDataTool(AgentTool):
 
         async def execute(arguments: dict) -> str:
             source_id = str(arguments.get("source_id", ""))
-            await resolve_table_document(sql_storage, source_id, context.chat_id)
+            document = await resolve_table_document(sql_storage, source_id, context.chat_id)
             rows = await table_chunks_for_source(sql_storage, source_id, context.chat_id)
             if not rows:
                 raise ValueError(f"Source '{source_id}' stores no table.")
-            return json.dumps(table_schema_entries(rows), default=str, indent=2)
+            # Each entry names its file, so the model can tell when it picked
+            # the wrong source.
+            filename = document.get("file_orig_filename") or ""
+            entries = [{"file": filename, **entry} for entry in table_schema_entries(rows)]
+            return json.dumps(entries, default=str, indent=2)
 
         return execute

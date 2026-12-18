@@ -509,3 +509,30 @@ describe("upload placeholders", () => {
         expect(store.ingests).toEqual({});
     });
 });
+
+describe("sidebar counts after an ingest", () => {
+    it("updates the chat's source count when a file finishes", async () => {
+        setActivePinia(createPinia());
+        current = useAppStore();
+        const store = current;
+        store.authStatus = "authed";
+        store.activeChatId = "c1";
+        store.chats = [{ chat_id: "c1", created_at: 1, sources: [] }];
+        vi.mocked(api.uploadFiles).mockResolvedValue({
+            chat_id: "c1",
+            jobs: [{ job_id: "j1", status: "queued", file: "a.txt" }],
+        });
+        vi.mocked(api.ingestStream).mockImplementation(() =>
+            framesOf([["done", { file: "a.txt", total_chunks: 1 }]]),
+        );
+        vi.mocked(api.listFiles).mockResolvedValue({
+            chat_id: "c1",
+            files: [{ source_id: "s1", filename: "a.txt", content_type: "text/plain", chat_id: "c1" }],
+        });
+
+        await store.upload([new File(["x"], "a.txt")]);
+
+        await vi.waitFor(() => expect(store.chats[0].sources).toEqual(["s1"]));
+        expect(vi.mocked(api.listChats)).not.toHaveBeenCalled();
+    });
+});

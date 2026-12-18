@@ -1016,13 +1016,13 @@ export const useAppStore = defineStore("app", () => {
                 await refreshChats();
                 return;
             }
-            if (response.chat_id && response.chat_id !== chatAtStart) {
-                // a new chat was minted: load its durable context
-                adoptChatId(response.chat_id);
+            const mintedChat =
+                response.chat_id && response.chat_id !== chatAtStart
+                    ? response.chat_id
+                    : null;
+            if (mintedChat) {
+                adoptChatId(mintedChat);
                 activeChatFiles.value = [];
-                const loaded = await api.listFiles(response.chat_id);
-                if (activeChatId.value === response.chat_id)
-                    activeChatFiles.value = loaded.files;
             }
             for (const job of response.jobs) {
                 ingests.value[job.job_id] = {
@@ -1040,7 +1040,10 @@ export const useAppStore = defineStore("app", () => {
                 // finished.
                 void attachJobStream(job.job_id, job.file);
             }
-            await refreshChats();
+            // No file-list or chat-list reload here: a new chat has no files
+            // but these, and each one adds itself (and updates the sidebar's
+            // count) when its ingest finishes. A reload racing that could
+            // overwrite newer data.
         } catch (error) {
             dropPlaceholders();
             surfaceError(error);
@@ -1283,6 +1286,9 @@ export const useAppStore = defineStore("app", () => {
                 const files = await api.listFiles(chatId);
                 if (activeChatId.value === chatId)
                     activeChatFiles.value = files.files;
+                // Keep the sidebar's source count in step too.
+                const chat = chats.value.find((c) => c.chat_id === chatId);
+                if (chat) chat.sources = files.files.map((f) => f.source_id);
             } while (filesRefreshAgain);
         } catch (error) {
             surfaceError(error);

@@ -84,6 +84,8 @@ class SearchDocumentTool(AgentTool):
                 else:
                     # Image chunks carry no text.
                     lines.append(header)
+            markers = " ".join(dict.fromkeys(line.split(" ", 1)[0] for line in lines))
+            lines.append(f"Cite what you take from these results with their markers ({markers}).")
             return "\n\n".join(lines)
 
         return execute

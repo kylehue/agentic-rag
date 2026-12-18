@@ -286,6 +286,8 @@ def test_search_documents_returns_chunk_ids_and_text(tmp_path):
         "#[2] source_id=s1 chunk_id=c2 origin_source_id=s1 plugin=table\n"
         "second evidence" in output
     )
+    # The results end by naming the markers to cite them with.
+    assert output.endswith("Cite what you take from these results with their markers (#[1] #[2]).")
 
 
 def test_search_documents_reports_no_evidence(tmp_path):

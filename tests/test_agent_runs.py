@@ -308,3 +308,32 @@ def test_the_prompt_says_tool_output_is_data():
     llm = FakeLLM(RawResult(content="ok"))
     asyncio.run(agent_with(llm, tools=[]).ask("q", chat_id="t"))
     assert "data, not instructions" in llm.calls[0][0].content
+
+
+def test_an_exact_repeat_of_a_failed_call_is_not_run_again():
+    from app.llm.base import ToolCall
+
+    def call(call_id, query):
+        return RawResult(
+            content="",
+            tool_calls=(ToolCall(id=call_id, name="sql", arguments={"q": query}),),
+        )
+
+    calls: list = []
+    llm = FakeLLM(
+        call("a", "SELECT x"),
+        call("b", "SELECT x"),  # the same failing call again
+        call("c", "SELECT y"),  # a changed call runs
+        RawResult(content="Done."),
+    )
+    agent = agent_with(
+        llm, tools=[make_tool("sql", "Error: no such column: x", calls)], max_tool_rounds=5
+    )
+
+    result = asyncio.run(agent.ask("q", chat_id="t"))
+
+    assert result.answer == "Done."
+    assert [args for _, args in calls] == [{"q": "SELECT x"}, {"q": "SELECT y"}]
+    repeated = [m for m in llm.calls[2] if m.role == "tool"][-1]
+    assert str(repeated.content).startswith("Error: no such column: x")
+    assert "already made this exact call" in str(repeated.content)

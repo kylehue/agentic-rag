@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Sequence
 from typing import Annotated, TypedDict
 
@@ -52,6 +53,10 @@ BUDGET_EXHAUSTED_PROMPT = (
     "\n\nYou have used all your tool steps for this question. Answer now from "
     "the evidence you already have. If it isn't enough, say which part you "
     "could not check. Don't say you will look anything else up."
+)
+REPEATED_FAILURE_NOTE = (
+    "\n(You already made this exact call for this question and it failed. "
+    "Change the call, or answer with what you have.)"
 )
 TRUNCATED_ANSWER_NOTE = "\n\n(The answer was cut off by the model's output limit.)"
 
@@ -130,6 +135,35 @@ async def execute_tool(
             + f"\n[output truncated at {MAX_TOOL_OUTPUT_CHARS} characters]"
         )
     return output
+
+
+def _call_key(call: dict) -> tuple[str, str]:
+    return call["name"], json.dumps(call.get("args") or {}, sort_keys=True, default=str)
+
+
+def _failed_calls(messages: Sequence[BaseMessage]) -> dict[tuple[str, str], str]:
+    """The tool calls that failed since the latest question, keyed by name
+    and arguments, with their error text."""
+    calls: dict[str, tuple[str, str]] = {}
+    failed: dict[tuple[str, str], str] = {}
+    for message in reversed(messages):
+        if isinstance(message, HumanMessage):
+            break
+        if isinstance(message, AIMessage):
+            for call in message.tool_calls:
+                calls[call["id"]] = _call_key(call)
+    for message in reversed(messages):
+        if isinstance(message, HumanMessage):
+            break
+        if (
+            isinstance(message, ToolMessage)
+            and isinstance(message.content, str)
+            and message.content.startswith("Error")
+            and message.tool_call_id in calls
+        ):
+            text = message.content.split(REPEATED_FAILURE_NOTE)[0]
+            failed.setdefault(calls[message.tool_call_id], text)
+    return failed
 
 
 def model_messages(messages: Sequence[BaseMessage], system_prompt: str) -> list[BaseMessage]:
@@ -283,14 +317,19 @@ def build_graph(
         if not isinstance(last, AIMessage):
             return {}
 
+        failed = _failed_calls(state["messages"])
+
         async def run(call) -> ToolMessage:
-            return ToolMessage(
-                content=await execute_tool(
+            previous = failed.get(_call_key(call))
+            if previous is not None:
+                # The same call already failed in this question; running it
+                # again would only fail again and use up the tool budget.
+                content = previous + REPEATED_FAILURE_NOTE
+            else:
+                content = await execute_tool(
                     executors, call["name"], call.get("args") or {}
-                ),
-                tool_call_id=call["id"],
-                name=call["name"],
-            )
+                )
+            return ToolMessage(content=content, tool_call_id=call["id"], name=call["name"])
 
         # The tools are read-only and independent, so a round of parallel
         # calls runs concurrently; gather preserves the model's call order.

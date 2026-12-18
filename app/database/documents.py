@@ -34,6 +34,7 @@ class Document(Base):
     )
     chat_id = Column(
         String,
+        index=True,
         nullable=True,
         doc="The chat this file was ingested into. Null for data predating chats.",
     )

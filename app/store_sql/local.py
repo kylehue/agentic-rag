@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 from typing import Any
 
-from sqlalchemy import MetaData, Table, delete, select, text
+from sqlalchemy import MetaData, Table, delete, event, select, text
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import NoSuchTableError
 from sqlalchemy.ext.asyncio import (
@@ -16,6 +16,57 @@ from sqlalchemy.ext.asyncio import (
 
 from app.database import Base
 from app.store_sql.base import ConditionBuilder, SqlStorage
+
+
+def _configure_connection(dbapi_connection, connection_record) -> None:
+    cursor = dbapi_connection.cursor()
+    cursor.execute("PRAGMA journal_mode=WAL")
+    cursor.execute("PRAGMA synchronous=NORMAL")
+    cursor.close()
+
+
+def _create_fts(conn, table_name: str) -> None:
+    """Create a table's external-content FTS5 index and the triggers that
+    keep it in sync. The index is rebuilt only when it is first created
+    (to pick up rows that existed before it); after that, the triggers keep
+    it current, so searches never rebuild it."""
+    fts_table = f"{table_name}_fts"
+    exists = conn.execute(
+        text("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = :name"),
+        {"name": fts_table},
+    ).first()
+    if exists is not None:
+        return
+
+    conn.execute(text(f"""
+        CREATE VIRTUAL TABLE "{fts_table}"
+        USING fts5(text, content="{table_name}", content_rowid="id")
+        """))
+    conn.execute(text(f"""
+        CREATE TRIGGER IF NOT EXISTS "{fts_table}_ai"
+        AFTER INSERT ON "{table_name}"
+        BEGIN
+            INSERT INTO "{fts_table}"(rowid, text) VALUES (new.id, new.text);
+        END
+        """))
+    conn.execute(text(f"""
+        CREATE TRIGGER IF NOT EXISTS "{fts_table}_ad"
+        AFTER DELETE ON "{table_name}"
+        BEGIN
+            INSERT INTO "{fts_table}"("{fts_table}", rowid, text)
+            VALUES ('delete', old.id, old.text);
+        END
+        """))
+    conn.execute(text(f"""
+        CREATE TRIGGER IF NOT EXISTS "{fts_table}_au"
+        AFTER UPDATE OF text ON "{table_name}"
+        BEGIN
+            INSERT INTO "{fts_table}"("{fts_table}", rowid, text)
+            VALUES ('delete', old.id, old.text);
+            INSERT INTO "{fts_table}"(rowid, text) VALUES (new.id, new.text);
+        END
+        """))
+    conn.execute(text(f"""INSERT INTO "{fts_table}"("{fts_table}") VALUES ('rebuild')"""))
 
 
 def _fts_query(value: str) -> str:
@@ -55,6 +106,16 @@ class LocalSqlStorage(SqlStorage):
             connect_args={"timeout": 30},
             pool_pre_ping=True,
         )
+        # WAL lets reads run while a write is in progress (searches during an
+        # ingest), instead of every reader waiting on the writer.
+        event.listen(self._engine.sync_engine, "connect", _configure_connection)
+
+        # Reflected tables, by name. Reflection costs several PRAGMA queries,
+        # so it is done once per table instead of on every call.
+        self._tables: dict[str, Table] = {}
+        self._metadata = MetaData()
+        # Tables whose FTS index is known to exist.
+        self._fts_ready: set[str] = set()
 
         self._session_factory = async_sessionmaker(
             self._engine,
@@ -86,124 +147,47 @@ class LocalSqlStorage(SqlStorage):
         )
 
     async def _load_table(self, table_name: str) -> Table:
-        """Reflect an existing table from SQLite."""
+        """Reflect an existing table from SQLite (cached)."""
 
         self._validate_table_name(table_name)
-
-        metadata = MetaData()
+        cached = self._tables.get(table_name)
+        if cached is not None:
+            return cached
 
         async with self._engine.connect() as conn:
 
             def load(sync_conn) -> Table:
                 return Table(
                     table_name,
-                    metadata,
+                    self._metadata,
                     autoload_with=sync_conn,
+                    extend_existing=True,
                 )
 
             try:
-                return await conn.run_sync(load)
+                table = await conn.run_sync(load)
             except NoSuchTableError as exc:
                 raise ValueError(f"Table {table_name!r} does not exist.") from exc
+        self._tables[table_name] = table
+        return table
 
     async def _ensure_fts_table(self, table_name: str) -> None:
+        """Make sure the FTS5 index for a table exists (once per process).
+
+        `create_tables` sets it up for the app's text tables; this covers any
+        other table `search` is called on.
         """
-        Lazily create and synchronize an FTS5 table for a normal SQL table.
-
-        The source table must contain:
-            - id
-            - text
-
-        FTS5 uses the source table as external content, so the actual text
-        remains stored only in the source table.
-        """
-
+        if table_name in self._fts_ready:
+            return
         self._validate_table_name(table_name)
-
         table = await self._load_table(table_name)
-
         if "id" not in table.c:
-            raise ValueError(
-                f"Table {table_name!r} must have an 'id' column " "to use FTS5."
-            )
-
+            raise ValueError(f"Table {table_name!r} must have an 'id' column to use FTS5.")
         if "text" not in table.c:
-            raise ValueError(
-                f"Table {table_name!r} must have a 'text' column " "to use FTS5."
-            )
-
-        fts_table = f"{table_name}_fts"
-        insert_trigger = f"{fts_table}_ai"
-        delete_trigger = f"{fts_table}_ad"
-        update_trigger = f"{fts_table}_au"
-
+            raise ValueError(f"Table {table_name!r} must have a 'text' column to use FTS5.")
         async with self._engine.begin() as conn:
-            await conn.execute(text(f"""
-                    CREATE VIRTUAL TABLE IF NOT EXISTS "{fts_table}"
-                    USING fts5(
-                        text,
-                        content="{table_name}",
-                        content_rowid="id"
-                    )
-                    """))
-
-            await conn.execute(text(f"""
-                    CREATE TRIGGER IF NOT EXISTS "{insert_trigger}"
-                    AFTER INSERT ON "{table_name}"
-                    BEGIN
-                        INSERT INTO "{fts_table}"(rowid, text)
-                        VALUES (new.id, new.text);
-                    END
-                    """))
-
-            await conn.execute(text(f"""
-                    CREATE TRIGGER IF NOT EXISTS "{delete_trigger}"
-                    AFTER DELETE ON "{table_name}"
-                    BEGIN
-                        INSERT INTO "{fts_table}"(
-                            "{fts_table}",
-                            rowid,
-                            text
-                        )
-                        VALUES (
-                            'delete',
-                            old.id,
-                            old.text
-                        );
-                    END
-                    """))
-
-            await conn.execute(text(f"""
-                    CREATE TRIGGER IF NOT EXISTS "{update_trigger}"
-                    AFTER UPDATE OF text ON "{table_name}"
-                    BEGIN
-                        INSERT INTO "{fts_table}"(
-                            "{fts_table}",
-                            rowid,
-                            text
-                        )
-                        VALUES (
-                            'delete',
-                            old.id,
-                            old.text
-                        );
-
-                        INSERT INTO "{fts_table}"(
-                            rowid,
-                            text
-                        )
-                        VALUES (
-                            new.id,
-                            new.text
-                        );
-                    END
-                    """))
-
-            # Synchronize rows that existed before the FTS table was created.
-            await conn.execute(text(f"""
-                    INSERT INTO "{fts_table}"("{fts_table}")
-                    VALUES ('rebuild')
-                    """))
+            await conn.run_sync(lambda sync_conn: _create_fts(sync_conn, table_name))
+        self._fts_ready.add(table_name)
 
     async def close(self) -> None:
         await self._engine.dispose()
@@ -219,12 +203,19 @@ class LocalSqlStorage(SqlStorage):
 
         The schema is owned by the ORM models in app.database; this applies
         it. New tables are created whole; for tables that already exist, any
-        missing *nullable* column is added in place (a schema addition, like a
-        new optional chunk column), so an existing database picks it up without
-        a wipe. Non-nullable or primary-key columns are never added in place.
+        missing *nullable* column and any missing index is added in place (a
+        schema addition, like a new optional chunk column), so an existing
+        database picks it up without a wipe. Non-nullable or primary-key
+        columns are never added in place. Tables with `id` and `text` columns
+        also get their full-text index.
         """
         async with self._engine.begin() as conn:
             await conn.run_sync(self._create_and_migrate)
+        self._tables.clear()
+        self._metadata = MetaData()
+        for table in Base.metadata.sorted_tables:
+            if "id" in table.c and "text" in table.c:
+                self._fts_ready.add(table.name)
 
     def _create_and_migrate(self, conn) -> None:
         from sqlalchemy import inspect as sa_inspect
@@ -248,6 +239,11 @@ class LocalSqlStorage(SqlStorage):
                         f'ADD COLUMN "{column.name}" {coltype}'
                     )
                 )
+        for table in Base.metadata.sorted_tables:
+            for index in table.indexes:
+                index.create(conn, checkfirst=True)
+            if "id" in table.c and "text" in table.c:
+                _create_fts(conn, table.name)
 
     async def _upsert_statement(
         self,

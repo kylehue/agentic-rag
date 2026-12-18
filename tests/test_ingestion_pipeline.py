@@ -287,8 +287,11 @@ def test_csv_ingest_end_to_end(tmp_path):
     assert "origin_source_id" not in metadata
     assert "file_path" not in metadata
 
-    # No per-table data tables were created; only the ORM's system tables exist.
-    assert db_tables == set(Base.metadata.tables)
+    # No per-table data tables were created: only the ORM's tables and the
+    # chunk text's full-text index (an FTS5 table and its shadow tables).
+    fts_tables = {name for name in db_tables if name.startswith("__chunks___fts")}
+    assert "__chunks___fts" in fts_tables
+    assert db_tables - fts_tables == set(Base.metadata.tables)
 
     # The vector was added.
     assert vector_storage.added[0][0] == [chunks[0].chunk_id]

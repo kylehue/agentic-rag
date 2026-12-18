@@ -275,15 +275,15 @@ def test_apply_mcp_server_change(tmp_path):
 
 def test_mcp_update_merge_preserves_masked_headers():
     """A name-keyed update must not clobber the real headers it cannot see:
-    unchanged servers keep their url/transport/headers, a masked header value
-    (****) keeps the existing one, and the list reorders/adds/drops by name."""
+    a masked header value (****) keeps the existing one while the url stays
+    the same, and the list reorders/adds/drops by name."""
     current = [
         McpServerConfig(name="a", url="https://a", transport="streamable_http", headers={"Authorization": "secret-a"}),
         McpServerConfig(name="b", url="https://b", transport="sse", headers={"Token": "secret-b"}),
     ]
-    # Move b first, change b's url, drop a, add c; leave b's token masked.
+    # Move b first, drop a, add c; leave b's token masked.
     updates = [
-        McpServerConfigUpdate(name="b", url="https://b2", headers={"Token": "****"}),
+        McpServerConfigUpdate(name="b", headers={"Token": "****"}),
         McpServerConfigUpdate(name="c", url="https://c", transport="sse"),
     ]
     from app.api_schemas.config import _merge_mcp_servers
@@ -292,12 +292,14 @@ def test_mcp_update_merge_preserves_masked_headers():
     # Order follows the update; a is dropped.
     assert [s.name for s in merged] == ["b", "c"]
     b, c = merged
-    assert b.url == "https://b2"
+    assert b.url == "https://b"
     assert b.transport == "sse"  # kept from current (unset in update)
     assert b.headers == {"Token": "secret-b"}  # masked value preserved
     assert c.url == "https://c"
     assert c.transport == "sse"
     assert c.headers == {}
+    # The merge never mutates the current list.
+    assert current[1].headers == {"Token": "secret-b"}
 
 
 def test_shared_checkpointer_forwards_the_saver_interface(tmp_path):

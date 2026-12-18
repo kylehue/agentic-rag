@@ -31,7 +31,10 @@ class OpenAIProvider(LLMProvider):
         """Create and reuse the OpenAI client, or explain when the API key is missing."""
         if self._client is None:
             if not self._api_key:
-                raise ValueError("OPENAI_API_KEY is not configured")
+                raise ValueError(
+                    "No API key for this LLM endpoint. Set one in the chat's "
+                    "settings, or use the server's default endpoint."
+                )
             self._client = AsyncOpenAI(
                 api_key=self._api_key,
                 base_url=self._base_url,

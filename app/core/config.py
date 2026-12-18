@@ -59,6 +59,11 @@ class Settings(BaseSettings):
     IMAGE_VECTOR_COLLECTION_NAME: str = "image_chunks"
     AGENT_LOCAL_STORAGE_DIR: str = "./.storage/agent"
 
+    # Let chats point their LLM or MCP servers at loopback/private-network
+    # addresses (e.g. a local Ollama). Off by default so a user can't make the
+    # server call internal services; the server's own defaults are trusted.
+    ALLOW_PRIVATE_NETWORK_URLS: bool = False
+
     # Comma-separated list of allowed browser origins for CORS, or "*" for any.
     CORS_ORIGINS: str = "*"
     # Set when the app is served over HTTPS only; the session cookie then

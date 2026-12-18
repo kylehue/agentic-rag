@@ -1,7 +1,19 @@
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from app.core.config import Settings
 from app.plugins.text import PartitionStrategy
+
+# What secrets look like in API responses. A client that echoes it back means
+# "unchanged", never "set the secret to this string".
+MASK = "****"
+
+McpTransport = Literal["streamable_http", "sse"]
+
+# MCP tool names are namespaced as `{server}__{tool}`, and providers only
+# accept [A-Za-z0-9_-] in tool names.
+MCP_SERVER_NAME_PATTERN = r"^[A-Za-z0-9_-]{1,40}$"
 
 # A collection-name fragment derived from a chat id. Chat ids are hex, but be
 # defensive: Chroma collection names are constrained (lowercase alphanumerics
@@ -25,7 +37,9 @@ class LlmConfig(BaseModel):
 
     model: str
     base_url: str
-    api_key: str
+    # Empty means "the server's key", which is only used while `base_url` is
+    # the server's default endpoint (see `effective_llm_api_key`).
+    api_key: str = ""
 
 
 class LlmConfigUpdate(BaseModel):
@@ -39,9 +53,9 @@ class LlmConfigUpdate(BaseModel):
 class McpServerConfig(BaseModel):
     """One MCP server the agent connects to (client direction)."""
 
-    name: str
+    name: str = Field(pattern=MCP_SERVER_NAME_PATTERN)
     url: str
-    transport: str = "streamable_http"
+    transport: McpTransport = "streamable_http"
     headers: dict[str, str] = Field(default_factory=dict)
 
 
@@ -50,15 +64,15 @@ class McpServerConfigUpdate(BaseModel):
 
     The client only ever sees masked headers (secrets), so it cannot resend a
     full `McpServerConfig` without clobbering the real header values. This
-    update is merged by `name` against the current list: `url`/`transport`/
-    `headers` are optional and applied only when provided (a provided header
-    map overwrites only the keys it contains), and a server is dropped only if
-    its name is absent from the list.
+    update is merged by `name` against the current list (see
+    `_merge_mcp_servers`): `url`/`transport` are optional, a provided header
+    map is the server's full header set (masked values mean "keep"), and a
+    server is dropped only if its name is absent from the list.
     """
 
-    name: str
+    name: str = Field(pattern=MCP_SERVER_NAME_PATTERN)
     url: str | None = None
-    transport: str | None = None
+    transport: McpTransport | None = None
     headers: dict[str, str] | None = None
 
 
@@ -95,10 +109,11 @@ class PipelineConfig(BaseModel):
     def default(cls, settings: Settings) -> "PipelineConfig":
         """The server-default config a brand-new chat starts from."""
         return cls(
+            # Server secrets are never copied into a chat's config; they are
+            # resolved when the profile is built (see `effective_llm_api_key`).
             llm=LlmConfig(
                 model=settings.OPENAI_MODEL,
                 base_url=settings.OPENAI_BASE_URL,
-                api_key=settings.OPENAI_API_KEY,
             ),
             mcp_servers=[
                 McpServerConfig(
@@ -112,7 +127,6 @@ class PipelineConfig(BaseModel):
             retrieval_top_k=settings.RETRIEVAL_TOP_K,
             text_partition_strategy=settings.TEXT_PARTITION_STRATEGY,
             unstructured_use_api=settings.UNSTRUCTURED_USE_API,
-            unstructured_api_key=settings.UNSTRUCTURED_API_KEY,
             agent_max_tool_rounds=settings.AGENT_MAX_TOOL_ROUNDS,
             image_use_llm_description=settings.IMAGE_USE_LLM_DESCRIPTION,
             text_embedder_model=settings.FASTEMBED_MODEL,
@@ -125,12 +139,50 @@ class PipelineConfig(BaseModel):
         """A copy with secrets hidden, for API responses."""
         clone = self.model_copy(deep=True)
         if clone.llm.api_key:
-            clone.llm.api_key = "****"
+            clone.llm.api_key = MASK
         if clone.unstructured_api_key:
-            clone.unstructured_api_key = "****"
+            clone.unstructured_api_key = MASK
         for server in clone.mcp_servers:
-            server.headers = {key: "****" for key in server.headers}
+            server.headers = {key: MASK for key in server.headers}
         return clone
+
+    def without_server_secrets(self, settings: Settings) -> "PipelineConfig":
+        """A copy with any server key replaced by the "use the server's key"
+        marker. Configs persisted before that marker existed stored the real
+        server keys, which must not follow the chat to another endpoint."""
+        clone = self.model_copy(deep=True)
+        if settings.OPENAI_API_KEY and clone.llm.api_key == settings.OPENAI_API_KEY:
+            clone.llm.api_key = ""
+        if (
+            settings.UNSTRUCTURED_API_KEY
+            and clone.unstructured_api_key == settings.UNSTRUCTURED_API_KEY
+        ):
+            clone.unstructured_api_key = ""
+        return clone
+
+
+def effective_llm_api_key(config: PipelineConfig, settings: Settings) -> str:
+    """The key to call the chat's LLM with.
+
+    A chat's own key always wins. Without one, the server's key is used only
+    while the chat still talks to the server's default endpoint, so pointing a
+    chat at another URL can never send the server's key there.
+    """
+    if config.llm.api_key:
+        return config.llm.api_key
+    if _same_url(config.llm.base_url, settings.OPENAI_BASE_URL):
+        return settings.OPENAI_API_KEY
+    return ""
+
+
+def effective_unstructured_api_key(config: PipelineConfig, settings: Settings) -> str:
+    # The Unstructured endpoint is fixed in code, so the server key can't be
+    # redirected; it is still kept out of the persisted config.
+    return config.unstructured_api_key or settings.UNSTRUCTURED_API_KEY
+
+
+def _same_url(a: str, b: str) -> bool:
+    return a.strip().rstrip("/") == b.strip().rstrip("/")
 
 
 class PipelineConfigUpdate(BaseModel):
@@ -140,36 +192,45 @@ class PipelineConfigUpdate(BaseModel):
     effective config. Semantics:
     - scalars / `text_embedder_model` / `reranker_model`: replace when set.
     - `llm`: `LlmConfigUpdate` merged over the current LLM (change only what
-      you set).
-    - `mcp_servers`: when provided, replaces the whole list.
+      you set). Changing `base_url` drops the stored key unless a new one is
+      sent with it.
+    - `mcp_servers`: when provided, replaces the whole list (merged by name).
     - `unstructured_api_key`: replace when set.
+    - Secrets sent back as the mask are ignored.
     """
 
     llm: LlmConfigUpdate | None = None
     mcp_servers: list[McpServerConfigUpdate] | None = None
-    retrieval_top_k: int | None = Field(default=None, ge=1)
-    candidate_pool_size: int | None = Field(default=None, ge=1)
+    retrieval_top_k: int | None = Field(default=None, ge=1, le=50)
+    candidate_pool_size: int | None = Field(default=None, ge=1, le=500)
     text_partition_strategy: PartitionStrategy | None = None
     unstructured_use_api: bool | None = None
     unstructured_api_key: str | None = None
-    agent_max_tool_rounds: int | None = Field(default=None, ge=1)
+    agent_max_tool_rounds: int | None = Field(default=None, ge=1, le=50)
     image_use_llm_description: bool | None = None
     text_embedder_model: str | None = None
     image_embedder_model: str | None = None
     reranker_model: str | None = None
-    embedding_batch_size: int | None = Field(default=None, ge=1)
+    embedding_batch_size: int | None = Field(default=None, ge=1, le=512)
 
     def applies_to(self, current: PipelineConfig) -> PipelineConfig:
         """The new effective config: `current` with this update's fields set."""
         clone = current.model_copy(deep=True)
 
         if self.llm is not None:
+            new_key = self.llm.api_key if self.llm.api_key != MASK else None
             if self.llm.model is not None:
                 clone.llm.model = self.llm.model
-            if self.llm.base_url is not None:
+            if self.llm.base_url is not None and not _same_url(
+                self.llm.base_url, clone.llm.base_url
+            ):
                 clone.llm.base_url = self.llm.base_url
-            if self.llm.api_key is not None:
-                clone.llm.api_key = self.llm.api_key
+                # A key belongs to the endpoint it was given for. Moving the
+                # chat to another URL drops it unless a new one comes along.
+                if new_key is None:
+                    clone.llm.api_key = ""
+            if new_key is not None:
+                clone.llm.api_key = new_key
 
         if self.mcp_servers is not None:
             clone.mcp_servers = _merge_mcp_servers(
@@ -184,7 +245,7 @@ class PipelineConfigUpdate(BaseModel):
             clone.text_partition_strategy = self.text_partition_strategy
         if self.unstructured_use_api is not None:
             clone.unstructured_use_api = self.unstructured_use_api
-        if self.unstructured_api_key is not None:
+        if self.unstructured_api_key is not None and self.unstructured_api_key != MASK:
             clone.unstructured_api_key = self.unstructured_api_key
         if self.agent_max_tool_rounds is not None:
             clone.agent_max_tool_rounds = self.agent_max_tool_rounds
@@ -210,42 +271,51 @@ def _merge_mcp_servers(
     The client only ever sees masked secrets, so it cannot resend a full
     `McpServerConfig` without clobbering the real values. The merge:
     - reorders the list to the update's order (so the UI can reorder servers);
-    - keeps a server's real `url`/`transport`/`headers` when the update leaves
-      them unset, and applies the provided ones;
-    - a header value of the mask sentinel "****" means "unchanged": the existing
-      real value is kept;
+    - keeps a server's `transport` when the update leaves it unset;
+    - a header value of the mask means "unchanged", and a header missing from
+      a provided header map is removed;
+    - when a server's `url` changes, its stored headers are dropped unless the
+      update gives them again with real values, so secrets meant for one host
+      are never sent to another;
     - drops any current server whose name is absent from the update list, and
-      adds any new one.
+      adds any new one (a new server can't inherit masked values).
     """
     by_name = {server.name: server for server in current}
     result: list[McpServerConfig] = []
     for update in updates:
         existing = by_name.get(update.name)
-        if existing is not None:
-            if update.url is not None:
-                existing.url = update.url
-            if update.transport is not None:
-                existing.transport = update.transport
-            if update.headers is not None:
-                for key, value in update.headers.items():
-                    if value == "****":
-                        continue
-                    existing.headers[key] = value
-            result.append(existing)
-        else:
-            headers = {
-                key: value
-                for key, value in (update.headers or {}).items()
-                if value != "****"
-            }
+        if existing is None:
             result.append(
                 McpServerConfig(
                     name=update.name,
                     url=update.url or "",
                     transport=update.transport or "streamable_http",
-                    headers=headers,
+                    headers={
+                        key: value
+                        for key, value in (update.headers or {}).items()
+                        if value != MASK
+                    },
                 )
             )
+            continue
+
+        server = existing.model_copy(deep=True)
+        url_changed = update.url is not None and update.url != server.url
+        if update.url is not None:
+            server.url = update.url
+        if update.transport is not None:
+            server.transport = update.transport
+
+        old_headers = {} if url_changed else server.headers
+        if update.headers is not None:
+            server.headers = {
+                key: (old_headers[key] if value == MASK else value)
+                for key, value in update.headers.items()
+                if value != MASK or key in old_headers
+            }
+        else:
+            server.headers = dict(old_headers)
+        result.append(server)
     return result
 
 

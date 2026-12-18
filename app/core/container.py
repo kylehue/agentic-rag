@@ -32,7 +32,12 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from app.agent_tools import RAG_TOOLSET
-from app.api_schemas.config import PipelineConfig, collection_name
+from app.api_schemas.config import (
+    PipelineConfig,
+    collection_name,
+    effective_llm_api_key,
+    effective_unstructured_api_key,
+)
 from app.core.config import Settings, settings as default_settings
 from app.embedders.clip import ClipImageEmbedder
 from app.embedders.fastembed import FastEmbedder
@@ -269,7 +274,7 @@ def build_profile(config: PipelineConfig, backbone: Backbone, chat_id: str) -> P
     )
 
     llm = OpenAIProvider(
-        api_key=config.llm.api_key,
+        api_key=effective_llm_api_key(config, backbone.settings),
         model=config.llm.model,
         base_url=config.llm.base_url,
     )
@@ -315,7 +320,7 @@ def build_profile(config: PipelineConfig, backbone: Backbone, chat_id: str) -> P
             TextPlugin(
                 ignore_images=False,
                 use_api=config.unstructured_use_api,
-                api_key=config.unstructured_api_key,
+                api_key=effective_unstructured_api_key(config, backbone.settings),
                 strategy=config.text_partition_strategy,
             ),
             TablePlugin(llm=llm),

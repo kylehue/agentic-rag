@@ -24,8 +24,9 @@ from typing import Callable
 from app.api_schemas.config import PipelineConfig, PipelineConfigUpdate
 from app.core.container import Backbone, Profile
 from app.database import CHAT_CONFIGS_TABLE_NAME, CHUNK_TABLE_NAME
-from app.errors.config import ConfigConflictError
+from app.errors.config import ConfigConflictError, ConfigError
 from app.store_sql.base import SqlStorage
+from app.utils.urls import UnsafeUrlError, check_outbound_url
 
 DEFAULT_EMBEDDER_LOCK_MESSAGE = (
     "The text and image embedder models are locked for this chat: it already "
@@ -125,6 +126,7 @@ class ProfileRegistry:
                 current = persisted or PipelineConfig.default(self._backbone.settings)
 
             new_config = update.applies_to(current)
+            await self._validate_urls(current, new_config)
             await self._validate_embedder_lock(chat_id, current, new_config)
 
             # A no-op change: nothing actually differs. Return the live
@@ -163,7 +165,8 @@ class ProfileRegistry:
         )
         if row is None:
             return None
-        return PipelineConfig.model_validate(json.loads(row["config_json"]))
+        config = PipelineConfig.model_validate(json.loads(row["config_json"]))
+        return config.without_server_secrets(self._backbone.settings)
 
     async def _save_config(self, chat_id: str, config: PipelineConfig) -> None:
         await self._sql.upsert(
@@ -179,6 +182,26 @@ class ProfileRegistry:
         )
 
     # --- validation ---
+
+    async def _validate_urls(
+        self, current: PipelineConfig, proposed: PipelineConfig
+    ) -> None:
+        """Check every endpoint URL the update introduces. The server's own
+        defaults are trusted, so only URLs that changed are checked."""
+        known = {current.llm.base_url, *(server.url for server in current.mcp_servers)}
+        new_urls = [
+            url
+            for url in (proposed.llm.base_url, *(s.url for s in proposed.mcp_servers))
+            if url not in known
+        ]
+        allow_private = self._backbone.settings.ALLOW_PRIVATE_NETWORK_URLS
+        for url in new_urls:
+            try:
+                await asyncio.to_thread(
+                    check_outbound_url, url, allow_private=allow_private
+                )
+            except UnsafeUrlError as exc:
+                raise ConfigError(str(exc)) from exc
 
     async def _validate_embedder_lock(
         self,

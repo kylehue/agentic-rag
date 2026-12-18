@@ -113,6 +113,8 @@ class FakeLLM(LLMProvider):
             yield RawDelta(text=text)
         for call in result.tool_calls:
             yield RawDelta(tool_call=call)
+        if result.finish_reason:
+            yield RawDelta(finish_reason=result.finish_reason)
 
 
 class FakeEmbedder(TextEmbedder):

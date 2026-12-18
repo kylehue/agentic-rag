@@ -3,6 +3,7 @@ import asyncio
 import pytest
 
 from app.agent import AnswerEvent, ToolCallEvent, ToolResultEvent
+from app.agent.graph import BUDGET_EXHAUSTED_ANSWER
 from app.agent_tools import (
     AgentToolset,
     EvidenceIndex,
@@ -581,9 +582,10 @@ def test_ask_cites_a_table_it_computes_over(tmp_path):
     assert result.chunk_refs == {"#[1]": {"chunk_id": "tc1", "origin_source_id": "tbl"}}
 
 
-def test_ask_raises_when_the_run_never_answers():
+def test_ask_answers_even_when_the_model_ignores_the_budget():
     # The fake repeats its last scripted call, so the model keeps requesting
-    # the tool even after the budget forces a tool-free final round.
+    # the tool even after the budget forces a tool-free final round. The
+    # calls are dropped and the run still ends with an answer.
     llm = FakeLLM(tool_call_response("search_documents"))
     agent = make_agent(
         llm,
@@ -591,8 +593,16 @@ def test_ask_raises_when_the_run_never_answers():
         max_tool_rounds=1,
     )
 
+    result = asyncio.run(agent.ask("loop?", chat_id="s1"))
+
+    assert result.answer == BUDGET_EXHAUSTED_ANSWER
+
+
+def test_ask_raises_when_the_model_returns_nothing():
+    agent = make_agent(FakeLLM(RawResult(content="")))
+
     with pytest.raises(RuntimeError):
-        asyncio.run(agent.ask("loop?", chat_id="s1"))
+        asyncio.run(agent.ask("hello?", chat_id="s1"))
 
 
 def test_duplicate_bare_tool_names_are_deduped():
@@ -906,12 +916,7 @@ def test_ask_stream_carries_tool_errors_as_steps():
 
 
 def test_ask_stream_raises_when_the_run_never_answers():
-    llm = FakeLLM(tool_call_response("search_documents"))
-    agent = make_agent(
-        llm,
-        [make_tool("search_documents", "still searching")],
-        max_tool_rounds=1,
-    )
+    agent = make_agent(FakeLLM(RawResult(content="")))
 
     async def go():
         await drain(agent.ask_stream("loop?", chat_id="s1"))

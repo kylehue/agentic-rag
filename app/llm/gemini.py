@@ -240,6 +240,7 @@ class GeminiProvider(LLMProvider):
         contents, config = self._prepare(messages, tools, json_schema, options)
 
         saw_candidate = False
+        finish_reason: str | None = None
         # The aio method is a coroutine that returns an async iterator.
         stream = await client.aio.models.generate_content_stream(
             model=self._model,
@@ -252,6 +253,12 @@ class GeminiProvider(LLMProvider):
                 continue
             saw_candidate = True
             candidate = candidates[0]
+            if candidate.finish_reason is not None:
+                finish_reason = (
+                    "length"
+                    if candidate.finish_reason == types.FinishReason.MAX_TOKENS
+                    else "stop"
+                )
             # Both `candidate.content` and `content.parts` are optional in
             # the SDK.
             if candidate.content is None:
@@ -275,3 +282,5 @@ class GeminiProvider(LLMProvider):
                     )
         if not saw_candidate:
             raise RuntimeError("Gemini returned no candidates")
+        if finish_reason:
+            yield RawDelta(finish_reason=finish_reason)

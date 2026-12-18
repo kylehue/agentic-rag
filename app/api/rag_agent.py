@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
@@ -12,8 +14,11 @@ from app.api_schemas.rag import (
 )
 from app.core.container import Profile
 from app.dependencies import get_backbone, resolve_profile
+from app.errors.agent import ChatBusyError
 from app.errors.chat import ChatForbiddenError, ChatNotFoundError
 from app.models.rag import RagAnswer
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/rag", tags=["RAG"])
 
@@ -48,24 +53,32 @@ async def answer_stream(
     frame naming the chat (created if the request had none), followed by an
     `answer_delta` frame per streamed token, a `tool_call` frame per tool
     the agent requests, a `tool_result` frame per result it reads, and one
-    final `answer` frame carrying the full answer.
+    final `answer` frame carrying the full answer. If the run fails, the
+    stream ends with an `error` frame (`{"detail": ...}`) instead.
     """
     profile = await resolve_profile(request, user, chat_id=payload.chat_id)
     chat_id = profile.chat_id
+    if profile.agent_service.is_running(chat_id):
+        raise ChatBusyError(chat_id)
 
     async def generate():
         yield sse_frame("chat", {"chat_id": chat_id})
-        async for event in profile.agent_service.ask_stream(
-            payload.query, chat_id=chat_id
-        ):
-            if event.name == "answer" and isinstance(event.payload, RagAnswer):
-                body = RagAnswerSchema.model_validate(event.payload).model_dump(
-                    mode="json"
-                )
-                body["chat_id"] = chat_id
-            else:
-                body = event.payload
-            yield sse_frame(event.name, body)
+        try:
+            async for event in profile.agent_service.ask_stream(
+                payload.query, chat_id=chat_id
+            ):
+                if event.name == "answer" and isinstance(event.payload, RagAnswer):
+                    body = RagAnswerSchema.model_validate(event.payload).model_dump(
+                        mode="json"
+                    )
+                    body["chat_id"] = chat_id
+                else:
+                    body = event.payload
+                yield sse_frame(event.name, body)
+        except Exception as exc:
+            # Headers are already sent, so the failure goes in the stream.
+            logger.exception("Answer stream failed for chat %s", chat_id)
+            yield sse_frame("error", {"detail": str(exc) or type(exc).__name__})
 
     return StreamingResponse(generate(), media_type="text/event-stream")
 

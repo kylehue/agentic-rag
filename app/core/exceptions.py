@@ -1,6 +1,7 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from app.errors.agent import AgentRunError, ChatBusyError
 from app.errors.auth import AuthError, UserExistsError
 from app.errors.chat import ChatForbiddenError, ChatNotFoundError
 from app.errors.config import ConfigConflictError, ConfigError
@@ -99,6 +100,30 @@ def register_exception_handlers(app: FastAPI):
     ):
         return JSONResponse(
             status_code=400,
+            content={
+                "detail": str(exc),
+            },
+        )
+
+    @app.exception_handler(ChatBusyError)
+    async def chat_busy_handler(
+        request: Request,
+        exc: ChatBusyError,
+    ):
+        return JSONResponse(
+            status_code=409,
+            content={
+                "detail": str(exc),
+            },
+        )
+
+    @app.exception_handler(AgentRunError)
+    async def agent_run_error_handler(
+        request: Request,
+        exc: AgentRunError,
+    ):
+        return JSONResponse(
+            status_code=502,
             content={
                 "detail": str(exc),
             },

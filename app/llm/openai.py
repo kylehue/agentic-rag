@@ -2,12 +2,14 @@ import base64
 import json
 from collections.abc import AsyncIterator
 from typing import Any
+from uuid import uuid4
 
 from openai import AsyncOpenAI
 
 from app.llm.base import (
     ChatMessage,
     CompletionOptions,
+    INVALID_ARGUMENTS_KEY,
     ContentPart,
     LLMProvider,
     RawDelta,
@@ -86,11 +88,17 @@ class OpenAIProvider(LLMProvider):
         # the JSON arguments arrive in pieces, each keyed by its index.
         # Buffer the fragments and yield each call whole, at stream end.
         pending: dict[int, dict[str, str]] = {}
+        finish_reason: str | None = None
         stream = await client.chat.completions.create(**kwargs)
         async for chunk in stream:
             if not chunk.choices:
                 continue
-            delta = chunk.choices[0].delta
+            choice = chunk.choices[0]
+            if choice.finish_reason:
+                finish_reason = choice.finish_reason
+            delta = choice.delta
+            if delta is None:
+                continue
             if delta.content:
                 yield RawDelta(text=delta.content)
             for fragment in delta.tool_calls or ():
@@ -108,15 +116,21 @@ class OpenAIProvider(LLMProvider):
         for state in pending.values():
             try:
                 arguments = json.loads(state["arguments"] or "{}")
-            except json.JSONDecodeError:
-                arguments = {}
+            except json.JSONDecodeError as exc:
+                arguments = {INVALID_ARGUMENTS_KEY: str(exc)}
+            if not isinstance(arguments, dict):
+                arguments = {INVALID_ARGUMENTS_KEY: "expected a JSON object"}
             yield RawDelta(
                 tool_call=ToolCall(
-                    id=state["id"],
+                    # Some OpenAI-compatible servers omit the id; the call and
+                    # its result still need one to be paired.
+                    id=state["id"] or f"call_{uuid4().hex}",
                     name=state["name"],
-                    arguments=arguments if isinstance(arguments, dict) else {},
+                    arguments=arguments,
                 )
             )
+        if finish_reason:
+            yield RawDelta(finish_reason=finish_reason)
 
     @staticmethod
     def _to_wire_content(

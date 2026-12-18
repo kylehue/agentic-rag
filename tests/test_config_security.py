@@ -225,6 +225,22 @@ def test_registry_rejects_a_private_llm_url(tmp_path):
                         {"mcp_servers": [{"name": "x", "url": "http://169.254.169.254/"}]}
                     ),
                 )
+            # A server with no URL, or two with one name, is refused too.
+            for servers, message in (
+                ([{"name": "x"}], "needs a URL"),
+                (
+                    [
+                        {"name": "x", "url": "https://a.example.com/mcp"},
+                        {"name": "x", "url": "https://b.example.com/mcp"},
+                    ],
+                    "Two MCP servers",
+                ),
+            ):
+                with pytest.raises(ConfigError, match=message):
+                    await env["registry"].apply(
+                        "chat-1",
+                        PipelineConfigUpdate.model_validate({"mcp_servers": servers}),
+                    )
         finally:
             await env["backbone"].close()
 

@@ -309,6 +309,12 @@ class ProfileRegistry:
     ) -> None:
         """Check every endpoint URL the update introduces. The server's own
         defaults are trusted, so only URLs that changed are checked."""
+        names = [server.name for server in proposed.mcp_servers]
+        for server in proposed.mcp_servers:
+            if names.count(server.name) > 1:
+                raise ConfigError(f"Two MCP servers are named '{server.name}'.")
+            if not server.url:
+                raise ConfigError(f"MCP server '{server.name}' needs a URL.")
         known = {current.llm.base_url, *(server.url for server in current.mcp_servers)}
         new_urls = [
             url

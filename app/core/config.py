@@ -69,6 +69,10 @@ class Settings(BaseSettings):
     MAX_UPLOAD_BYTES: int = 50 * 1024 * 1024
     MAX_UPLOAD_FILES: int = 20
 
+    # Load the default models in the background at startup instead of on the
+    # first chat's first request (which then waits for the download).
+    PRELOAD_MODELS: bool = True
+
     # How many ingest jobs run at once per chat (one job per file, so a
     # batch's files ingest in parallel up to this limit).
     INGEST_WORKERS: int = 2

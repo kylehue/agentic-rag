@@ -22,6 +22,7 @@ manages the per-chat profile cache.
 from __future__ import annotations
 
 import asyncio
+import logging
 import threading
 from dataclasses import dataclass, field
 from functools import cache
@@ -63,6 +64,8 @@ from app.services.rag_agent import RagAgentService
 from app.store_file.local import LocalFileStorage
 from app.store_sql.local import LocalSqlStorage
 from app.store_vector.local import LocalVectorStorage
+
+logger = logging.getLogger(__name__)
 
 # The shared agent checkpointer's database file name, inside the agent dir.
 CHECKPOINT_DB_FILENAME = "checkpoints.sqlite"
@@ -226,6 +229,19 @@ class Backbone:
         the ingest queue."""
         await self.sql_storage.create_tables()
         await self.ingest_queue.start()
+
+    def preload_default_models(self) -> None:
+        """Load the server-default embedders and reranker (downloading them
+        the first time), so the first chat doesn't wait minutes for them.
+        Blocking: run it in a worker thread. A failure only logs; the models
+        then load on first use as before."""
+        s = self.settings
+        try:
+            self.get_text_embedder(s.FASTEMBED_MODEL, s.EMBEDDING_BATCH_SIZE)
+            self.get_image_embedder(s.CLIP_IMAGE_MODEL)
+            self.get_reranker(s.FASTEMBED_RERANK_MODEL)
+        except Exception:
+            logger.warning("Preloading the default models failed", exc_info=True)
 
     async def close(self) -> None:
         await self.ingest_queue.stop()

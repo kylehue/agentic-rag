@@ -7,6 +7,7 @@ The lifespan starts the schema and, on shutdown, closes the backbone. The
 module-level `app` is what `run.py` and uvicorn load.
 """
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -45,7 +46,14 @@ def create_app(backbone: Backbone | None = None, build_profile=None) -> FastAPI:
         await backbone.start()
         app.state.backbone = backbone
         app.state.registry = registry
+        preload = (
+            asyncio.create_task(asyncio.to_thread(backbone.preload_default_models))
+            if backbone.settings.PRELOAD_MODELS
+            else None
+        )
         yield
+        if preload is not None and not preload.done():
+            preload.cancel()
         await registry.close()
         await backbone.close()
 

@@ -43,6 +43,7 @@ def _make_settings(tmp_path):
         VECTOR_LOCAL_STORAGE_DIR=str(tmp_path / "vector"),
         AGENT_LOCAL_STORAGE_DIR=str(tmp_path / "agent"),
         MCP_SERVERS=[],
+        PRELOAD_MODELS=False,
         _env_file=None,
     )
 

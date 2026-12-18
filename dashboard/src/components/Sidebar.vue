@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { Bot, LogOut, Plus } from "@lucide/vue";
 import { useAppStore } from "@/store/app";
 import Button from "./ui/button.vue";
@@ -6,6 +7,11 @@ import { Avatar, AvatarFallback } from "./ui/avatar";
 import ChatRow from "./ChatRow.vue";
 
 const store = useAppStore();
+
+// Newest first.
+const sortedChats = computed(() =>
+    [...store.chats].sort((a, b) => b.created_at - a.created_at),
+);
 
 function requestDeleteChat(chatId: string): void {
     store.requestConfirm({
@@ -54,7 +60,7 @@ function requestDeleteChat(chatId: string): void {
                 Ask a question to start one.
             </p>
             <ChatRow
-                v-for="chat in store.chats"
+                v-for="chat in sortedChats"
                 :key="chat.chat_id"
                 :chat="chat"
                 :active="chat.chat_id === store.activeChatId"

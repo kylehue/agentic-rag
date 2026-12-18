@@ -268,7 +268,8 @@ export const useAppStore = defineStore("app", () => {
             persistActiveChat(chatId);
         }
         if (!chats.value.some((c) => c.chat_id === chatId)) {
-            chats.value.push({
+            // Newest first, like the server's list.
+            chats.value.unshift({
                 chat_id: chatId,
                 created_at: Date.now() / 1000,
                 sources: [],

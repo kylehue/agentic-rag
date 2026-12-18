@@ -89,13 +89,16 @@ class ChatService:
         )
 
     async def list_chats(self, username: str) -> list[dict]:
-        """The user's chats, each with the origin source ids ingested into
-        it (derived from the documents table; no separate bookkeeping)."""
-        chats = list(
+        """The user's chats, newest first, each with the origin source ids
+        ingested into it (derived from the documents table; no separate
+        bookkeeping)."""
+        chats = sorted(
             await self._sql_storage.get_all(
                 CHATS_TABLE_NAME,
                 condition=lambda t: t.c.username == username,
-            )
+            ),
+            key=lambda chat: chat["created_at"],
+            reverse=True,
         )
         chat_ids = [chat["chat_id"] for chat in chats]
         if not chat_ids:

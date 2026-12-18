@@ -399,11 +399,51 @@ def test_perform_sql_returns_all_rows_without_a_limit(tmp_path):
         sql_query="SELECT n FROM big",
     )
 
-    # No row cap: without a LIMIT the query returns every row, and there is
-    # no truncation note.
+    # Under the row cap, a query without a LIMIT returns every row, and
+    # there is no truncation note.
     lines = output.split("\n")
     assert lines[-6:] == ["1", "2", "3", "4", "5", "6"]
     assert "showing the first" not in output
+
+
+def test_readonly_sql_caps_the_rows():
+    from app.agent_tools.common import run_readonly_sql
+
+    frames = {"t": pd.DataFrame({"n": range(10)})}
+    result, truncated = run_readonly_sql(frames, "SELECT n FROM t", max_rows=4)
+    assert list(result["n"]) == [0, 1, 2, 3]
+    assert truncated is True
+
+    result, truncated = run_readonly_sql(frames, "SELECT n FROM t", max_rows=10)
+    assert len(result) == 10 and truncated is False
+
+
+def test_perform_sql_cannot_write_files(tmp_path):
+    tools, _ = build_tools(tmp_path)
+    target = tmp_path / "written.db"
+
+    for sql in (
+        f"VACUUM INTO '{target}'",
+        f"ATTACH DATABASE '{target}' AS x",
+        "PRAGMA table_info(sales)",
+        "DROP TABLE sales",
+    ):
+        output = execute(tools, "perform_sql_to_document", source_id="tbl-src", sql_query=sql)
+        assert "only read-only SELECT queries are allowed" in output, (sql, output)
+
+    assert not target.exists()
+
+
+def test_perform_sql_stops_runaway_queries(tmp_path):
+    from app.agent_tools.common import SqlQueryError, run_readonly_sql
+
+    frames = {"t": pd.DataFrame({"x": range(2000)})}
+    try:
+        run_readonly_sql(frames, "SELECT count(*) FROM t a, t b, t c", time_limit=0.2)
+    except SqlQueryError as exc:
+        assert "took longer" in str(exc)
+    else:
+        raise AssertionError("expected the query to be stopped")
 
 
 def test_perform_sql_rejects_a_non_table_source(tmp_path):
@@ -460,46 +500,76 @@ def test_records_rejects_non_select(tmp_path):
     output = execute(
         tools,
         "perform_sql_to_document_records",
-        sql="DELETE FROM __chunks__ WHERE 1 = 1",
+        sql=(
+            "DELETE FROM __chunks__ WHERE chunk_id IN "
+            "(SELECT chunk_id FROM __chunks__ LIMIT 1)"
+        ),
     )
 
     assert output == "Error: only read-only SELECT queries are allowed."
 
 
-def test_records_rejects_cte_wrapped_queries(tmp_path):
+def test_records_allows_read_only_ctes(tmp_path):
     tools, _ = build_tools(tmp_path)
 
     output = execute(
         tools,
         "perform_sql_to_document_records",
-        sql="WITH x AS (SELECT 1) SELECT * FROM x",
+        sql="WITH x AS (SELECT chunk_id FROM __chunks__) SELECT * FROM x LIMIT 50",
     )
 
-    assert output == "Error: only read-only SELECT queries are allowed."
-
-
-def test_records_scoped_to_the_chat(tmp_path):
-    tools, _ = build_tools(tmp_path, chat_id="chat-a")
-
-    # A query that omits chat_id is rejected upfront with a clear message
-    # instead of failing with a cryptic SQL error.
-    output = execute(
-        tools,
-        "perform_sql_to_document_records",
-        sql="SELECT chunk_id FROM __chunks__ LIMIT 5",
-    )
-    assert "must include chat_id" in output
-
-    # Selecting chat_id lets the scoped query through.
-    output = execute(
-        tools,
-        "perform_sql_to_document_records",
-        sql=(
-            "SELECT chunk_id, chat_id FROM __chunks__ "
-            "WHERE source_id = 'tbl-src' LIMIT 5"
-        ),
-    )
     assert "sales-chunk" in output
+
+
+def test_records_only_sees_the_current_chat(tmp_path):
+    tools, _ = build_tools(tmp_path, chat_id="chat-a")
+    sql_storage = LocalSqlStorage(storage_dir=tmp_path / "sql")
+
+    async def add_foreign_data():
+        await sql_storage.upsert(
+            CHUNK_TABLE_NAME,
+            [
+                {
+                    "chunk_id": "foreign-chunk",
+                    "source_id": "x",
+                    "origin_source_id": "x",
+                    "plugin": "text",
+                    "text": "SOMEONE ELSE'S SECRET",
+                    "metadata": {},
+                    "chat_id": "chat-b",
+                }
+            ],
+        )
+        from app.services.auth import AuthService
+
+        await AuthService(sql_storage=sql_storage).register("victim", "password123")
+        await sql_storage.close()
+
+    asyncio.run(add_foreign_data())
+
+    # The literal-alias trick that defeated the old wrapper.
+    output = execute(
+        tools,
+        "perform_sql_to_document_records",
+        sql="SELECT text, 'chat-a' AS chat_id FROM __chunks__ LIMIT 100",
+    )
+    assert "SOMEONE ELSE'S SECRET" not in output
+    assert "quarterly report" in output
+
+    # The users and session tables don't exist in the snapshot.
+    for table in ("__users__", "__auth_tokens__", "__chat_configs__"):
+        output = execute(
+            tools, "perform_sql_to_document_records", sql=f"SELECT * FROM {table} LIMIT 5"
+        )
+        assert output.startswith("Error: no such table"), output
+
+    # The documents snapshot leaves out server file paths.
+    output = execute(
+        tools,
+        "perform_sql_to_document_records",
+        sql="SELECT file_path FROM __documents__ LIMIT 1",
+    )
+    assert output.startswith("Error: no such column"), output
 
 
 def test_records_requires_a_limit_clause(tmp_path):

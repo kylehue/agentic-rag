@@ -15,6 +15,7 @@ from app.plugin.base import Plugin
 from app.plugin.context import IngestionContext
 from app.plugin.runtime import IngestionRuntime
 from app.utils.string import render_template
+from app.utils.tabular import read_csv_bytes
 
 MAX_WORKBOOK_CONTEXT_CHARS = 30_000
 MAX_TABLE_CONTEXT_CHARS = 10_000
@@ -140,19 +141,17 @@ class TablePlugin(Plugin):
 
         extension = Path(context.file.filename).suffix.lower()
 
-        source = BytesIO(context.file.file_bytes)
-
         if extension == ".csv":
             return [
                 ExtractedTable(
-                    dataframe=pd.read_csv(source),
+                    dataframe=read_csv_bytes(context.file.file_bytes),
                     name=Path(context.file.filename).stem,
                 )
             ]
 
         if extension in {".xlsx", ".xls"}:
             sheets = pd.read_excel(
-                source,
+                BytesIO(context.file.file_bytes),
                 sheet_name=None,
             )
 

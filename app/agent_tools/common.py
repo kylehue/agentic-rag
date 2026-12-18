@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import sqlite3
+import time
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -13,6 +14,28 @@ from app.store_sql.base import SqlStorage
 
 # The stored-file extensions that mark a source as tabular data.
 TABLE_EXTENSIONS = frozenset({"csv", "xlsx", "xls"})
+
+# Limits for model-written SQL. The row cap keeps one query from flooding the
+# context window; the time limit keeps a runaway join from pinning a worker.
+MAX_SQL_ROWS = 200
+SQL_TIME_LIMIT_SECONDS = 10.0
+
+# The only SQLite operations model-written SQL may perform: reading tables
+# and calling functions. Everything else (writes, ATTACH, VACUUM INTO,
+# PRAGMA, ...) is denied, so a query can't touch the disk.
+_READ_ONLY_ACTIONS = frozenset(
+    {
+        sqlite3.SQLITE_SELECT,
+        sqlite3.SQLITE_READ,
+        sqlite3.SQLITE_FUNCTION,
+        sqlite3.SQLITE_RECURSIVE,
+    }
+)
+
+
+class SqlQueryError(ValueError):
+    """Model-written SQL that was refused or failed; the message is shown to
+    the model so it can correct the query."""
 
 # The shared description for a source_id parameter, so the tools agree. It is
 # deliberately emphatic about what the id is NOT: the model otherwise tends to
@@ -116,33 +139,88 @@ def table_schema_entries(rows: Sequence[dict]) -> list[dict]:
 # --- table data (sqlite) ---
 
 
-async def read_source_tables(
-    file_storage: FileStorage, document: dict
-) -> dict[str, pd.DataFrame]:
+def parse_source_tables(document: dict, raw: bytes) -> dict[str, pd.DataFrame]:
     """A spreadsheet source's data as {table name: DataFrame}. A csv is one
     table (named after the file); a workbook is one table per sheet (named
     after the sheet). The names match the table_name stored in the chunks'
-    metadata, so they are what the model uses in SQL and for JOINs."""
-    raw = await file_storage.read_bytes(document["file_path"])
+    metadata, so they are what the model uses in SQL and for JOINs.
+
+    CPU-bound: call it from a worker thread."""
+    from app.utils.tabular import read_csv_bytes
+
     extension = document_extension(document)
     if extension == "csv":
         name = Path(document.get("file_orig_filename") or document.get("file_filename") or "").stem
-        return {name or "data": pd.read_csv(io.BytesIO(raw))}
+        return {name or "data": read_csv_bytes(raw)}
     if extension in ("xlsx", "xls"):
         sheets = pd.read_excel(io.BytesIO(raw), sheet_name=None)
         return {str(name): dataframe for name, dataframe in sheets.items()}
     raise ValueError(f"Source is not a spreadsheet (it's a '{extension}' file).")
 
 
-def run_table_sql(
-    dataframes: dict[str, pd.DataFrame], sql: str
-) -> pd.DataFrame:
-    """Run one SELECT against the given tables in a throw-away in-memory
-    database (read-only by construction; pandas enforces SELECT)."""
+async def read_source_tables(
+    file_storage: FileStorage, document: dict
+) -> dict[str, pd.DataFrame]:
+    raw = await file_storage.read_bytes(document["file_path"])
+    return parse_source_tables(document, raw)
+
+
+def run_readonly_sql(
+    dataframes: dict[str, pd.DataFrame],
+    sql: str,
+    *,
+    max_rows: int = MAX_SQL_ROWS,
+    time_limit: float = SQL_TIME_LIMIT_SECONDS,
+) -> tuple[pd.DataFrame, bool]:
+    """Run one model-written query against the given tables in a throw-away
+    in-memory database. Returns the rows (at most `max_rows`) and whether more
+    rows were cut off.
+
+    The tables are loaded first; then an authorizer allows only reads, so the
+    query can't write files (VACUUM INTO, ATTACH) or change anything, and a
+    progress handler stops it after `time_limit` seconds. CPU-bound: call it
+    from a worker thread.
+    """
     connection = sqlite3.connect(":memory:")
     try:
         for name, dataframe in dataframes.items():
             dataframe.to_sql(name, connection, index=False)
-        return pd.read_sql_query(sql, connection)
+        connection.commit()
+
+        connection.set_authorizer(
+            lambda action, *_: (
+                sqlite3.SQLITE_OK if action in _READ_ONLY_ACTIONS else sqlite3.SQLITE_DENY
+            )
+        )
+        deadline = time.monotonic() + time_limit
+        connection.set_progress_handler(
+            lambda: 1 if time.monotonic() > deadline else 0, 10_000
+        )
+
+        try:
+            cursor = connection.execute(sql)
+        except sqlite3.DatabaseError as exc:
+            message = str(exc)
+            if "not authorized" in message or "authorization denied" in message:
+                raise SqlQueryError("only read-only SELECT queries are allowed.") from exc
+            if "interrupted" in message:
+                raise SqlQueryError(
+                    f"the query took longer than {time_limit:g}s; make it simpler."
+                ) from exc
+            raise SqlQueryError(message) from exc
+        except sqlite3.ProgrammingError as exc:  # e.g. several statements
+            raise SqlQueryError(str(exc)) from exc
+
+        if cursor.description is None:
+            raise SqlQueryError("only read-only SELECT queries are allowed.")
+        columns = [column[0] for column in cursor.description]
+        try:
+            rows = cursor.fetchmany(max_rows + 1)
+        except sqlite3.OperationalError as exc:
+            raise SqlQueryError(
+                f"the query took longer than {time_limit:g}s; make it simpler."
+            ) from exc
+        truncated = len(rows) > max_rows
+        return pd.DataFrame(rows[:max_rows], columns=columns), truncated
     finally:
         connection.close()

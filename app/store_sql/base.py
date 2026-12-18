@@ -63,7 +63,10 @@ class SqlStorage(ABC):
         sql_query: str,
         limit: int | None,
     ) -> Sequence[dict[str, Any]]:
-        """Read-only query to a database table. Returns row results."""
+        """Run a SELECT on the application database. Returns row results.
+
+        Not a sandbox: never pass it SQL written by a model or a user (the
+        agent's SQL tools run on throw-away snapshots instead)."""
 
     @abstractmethod
     async def search(

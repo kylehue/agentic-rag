@@ -1,10 +1,14 @@
+import asyncio
+
 from app.agent_tools.base import AgentTool
 from app.agent_tools.common import (
+    MAX_SQL_ROWS,
     SOURCE_ID_PARAMETER,
+    SqlQueryError,
     object_schema,
-    read_source_tables,
+    parse_source_tables,
     resolve_table_document,
-    run_table_sql,
+    run_readonly_sql,
     table_chunks_for_source,
 )
 
@@ -25,8 +29,9 @@ class PerformSqlToDocumentTool(AgentTool):
             "sheet for a workbook. Each table is named by its table_name; quote "
             "a table or column name in double quotes if it contains spaces or "
             "is a reserved word. Add a LIMIT so the query fetches only the rows "
-            "the answer actually needs, to avoid wasting tokens; omit the "
-            "LIMIT only when you need every row of the result."
+            "the answer actually needs, to avoid wasting tokens. At most "
+            f"{MAX_SQL_ROWS} rows are returned; aggregate in SQL instead of "
+            "fetching raw rows."
         )
 
     @property
@@ -56,7 +61,10 @@ class PerformSqlToDocumentTool(AgentTool):
             source_id = str(arguments.get("source_id", ""))
             sql = str(arguments.get("sql_query", ""))
             document = await resolve_table_document(sql_storage, source_id, context.chat_id)
-            dataframes = await read_source_tables(file_storage, document)
+            raw = await file_storage.read_bytes(document["file_path"])
+            # Parsing the file and running the query are CPU-bound; a worker
+            # thread keeps them from stalling every other request.
+            dataframes = await asyncio.to_thread(parse_source_tables, document, raw)
 
             # Register the source's table chunk(s) as citable evidence, so the
             # answer can cite the data it computed over. A table already seen
@@ -78,7 +86,16 @@ class PerformSqlToDocumentTool(AgentTool):
                 )
                 labels.append(f"{table_name} (#[{index}])")
 
-            result = run_table_sql(dataframes, sql)
-            return f"Tables: {', '.join(labels)}\n\n{result.to_csv(index=False).rstrip()}"
+            try:
+                result, truncated = await asyncio.to_thread(run_readonly_sql, dataframes, sql)
+            except SqlQueryError as exc:
+                return f"Error: {exc}"
+            body = result.to_csv(index=False).rstrip()
+            note = (
+                f"\n\n(showing the first {MAX_SQL_ROWS} rows; add a LIMIT or aggregate)"
+                if truncated
+                else ""
+            )
+            return f"Tables: {', '.join(labels)}\n\n{body}{note}"
 
         return execute

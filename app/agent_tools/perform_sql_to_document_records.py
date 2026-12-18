@@ -135,7 +135,7 @@ class PerformSqlToDocumentRecordsTool(AgentTool):
                 body = json.dumps(row, default=str)
                 if origin and chunk_id:
                     index = context.evidence.register(origin, chunk_id)
-                    lines.append(f"[{index}] {body}")
+                    lines.append(f"#[{index}] {body}")
                 else:
                     lines.append(body)
             if truncated:

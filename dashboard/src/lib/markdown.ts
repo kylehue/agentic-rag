@@ -109,5 +109,8 @@ export function renderMarkdown(
     content: string,
     hideCitations = false,
 ): string {
-    return md.render(content, { hideCitations });
+    // A hidden marker takes the space before it along, so "kg #[1]." reads
+    // "kg." rather than "kg .".
+    const text = hideCitations ? content.replace(/[ \t]+(?=#\[\d+\])/g, "") : content;
+    return md.render(text, { hideCitations });
 }

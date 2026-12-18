@@ -629,7 +629,7 @@ def test_system_prompt_is_built_from_the_tools_outline():
     # The persona, rules, and the current date/time (so time-relative
     # questions can be answered)...
     assert "retrieval-augmented assistant" in system_prompt
-    assert "Cite the evidence you use" in system_prompt
+    assert "Put the marker right after each fact" in system_prompt
     assert "Current date and time:" in system_prompt
     # ...and a Tools section derived from the tool definitions.
     assert "Tools:" in system_prompt

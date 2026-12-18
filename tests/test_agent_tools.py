@@ -279,11 +279,11 @@ def test_search_documents_returns_chunk_ids_and_text(tmp_path):
     # Each chunk is shown with its citation number, its ids, and its plugin
     # (the model passes source_id to the other table tools), then its text.
     assert (
-        "[1] source_id=s1 chunk_id=c1 origin_source_id=s1 plugin=text\n"
+        "#[1] source_id=s1 chunk_id=c1 origin_source_id=s1 plugin=text\n"
         "first evidence" in output
     )
     assert (
-        "[2] source_id=s1 chunk_id=c2 origin_source_id=s1 plugin=table\n"
+        "#[2] source_id=s1 chunk_id=c2 origin_source_id=s1 plugin=table\n"
         "second evidence" in output
     )
 
@@ -365,6 +365,7 @@ def test_perform_sql_computes_on_a_csv(tmp_path):
     )
 
     assert "Tables: sales (#[1])" in output
+    assert "Cite numbers taken from this result with #[1]." in output
     assert "35" in output
 
 
@@ -401,8 +402,8 @@ def test_perform_sql_returns_all_rows_without_a_limit(tmp_path):
 
     # Under the row cap, a query without a LIMIT returns every row, and
     # there is no truncation note.
-    lines = output.split("\n")
-    assert lines[-6:] == ["1", "2", "3", "4", "5", "6"]
+    body = output.split("\n\n")[1]
+    assert body.split("\n") == ["n", "1", "2", "3", "4", "5", "6"]
     assert "showing the first" not in output
 
 

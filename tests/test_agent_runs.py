@@ -119,7 +119,7 @@ def test_citation_numbers_stay_valid_across_turns():
     assert second.chunk_refs["#[3]"]["chunk_id"] == "c9"
     # The second search showed c9 as [3], not as a reused [1].
     second_search = [m for m in llm.calls[-1] if m.role == "tool"][-1]
-    assert second_search.content.startswith("[3] ")
+    assert second_search.content.startswith("#[3] ")
 
 
 def test_a_second_ask_on_a_busy_chat_is_refused():

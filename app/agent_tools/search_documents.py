@@ -59,7 +59,7 @@ class SearchDocumentTool(AgentTool):
                     chunk.origin_source_id, chunk.chunk_id
                 )
                 header = (
-                    f"[{index}] source_id={chunk.source_id} "
+                    f"#[{index}] source_id={chunk.source_id} "
                     f"chunk_id={chunk.chunk_id} "
                     f"origin_source_id={chunk.origin_source_id} "
                     f"plugin={chunk.plugin}"

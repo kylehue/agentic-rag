@@ -76,6 +76,7 @@ class PerformSqlToDocumentTool(AgentTool):
                 for chunk in chunks
             }
             labels = []
+            markers: list[str] = []
             for table_name in dataframes:
                 chunk = by_name.get(table_name)
                 if chunk is None:
@@ -84,6 +85,7 @@ class PerformSqlToDocumentTool(AgentTool):
                 index = context.evidence.register(
                     chunk.get("origin_source_id") or source_id, chunk["chunk_id"]
                 )
+                markers.append(f"#[{index}]")
                 labels.append(f"{table_name} (#[{index}])")
 
             try:
@@ -96,6 +98,13 @@ class PerformSqlToDocumentTool(AgentTool):
                 if truncated
                 else ""
             )
-            return f"Tables: {', '.join(labels)}\n\n{body}{note}"
+            # Models tend to cite retrieved text but not values they computed;
+            # saying it here, next to the result, gets them cited.
+            cite = (
+                f"\n\nCite numbers taken from this result with {' '.join(markers)}."
+                if markers
+                else ""
+            )
+            return f"Tables: {', '.join(labels)}\n\n{body}{note}{cite}"
 
         return execute

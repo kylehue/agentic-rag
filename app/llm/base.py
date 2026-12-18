@@ -8,7 +8,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ValidationError
 
-from app.models.content import ContentPart, ImageContent
+# ImageContent is re-exported: it is one of the message content parts callers
+# build ChatMessages from.
+from app.models.content import ContentPart, ImageContent  # noqa: F401
 
 Role = Literal["system", "user", "assistant", "tool"]
 ReasoningLevel = Literal["none", "low", "medium", "high"]

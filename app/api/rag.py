@@ -20,7 +20,6 @@ from app.api_schemas.rag import (
     RetrieveResponseSchema,
     StoredChunkSchema,
 )
-from app.core.container import Profile
 from app.database import CHUNK_TABLE_NAME, DOCUMENT_METADATA_TABLE_NAME
 from app.dependencies import find_ingest_job, get_backbone, get_registry, resolve_profile
 from app.plugin.context import IngestionFile

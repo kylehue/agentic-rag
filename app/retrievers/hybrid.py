@@ -3,7 +3,6 @@ import logging
 from collections.abc import Sequence
 from dataclasses import replace
 
-from app.models.chunk import RetrievedChunk
 from app.retrievers.base import Retriever
 from app.utils.ranking import rrf
 

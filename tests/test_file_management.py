@@ -14,7 +14,6 @@ from fakes import (
     FakeImageEmbedder,
     FakeLLM,
     FakeVectorStorage,
-    build_rag_service,
 )
 
 DOCUMENTS = DOCUMENT_METADATA_TABLE_NAME

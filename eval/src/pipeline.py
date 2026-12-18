@@ -22,7 +22,6 @@ from app.core.config import settings
 from app.embedders.base import ImageEmbedder
 from app.embedders.fastembed import FastEmbedder
 from app.llm.openai import OpenAIProvider
-from app.models.content import ImageContent
 from app.plugins.table import TablePlugin
 from app.plugins.text import TextPlugin
 from app.rerankers.fastembed import FastReranker

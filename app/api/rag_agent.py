@@ -12,7 +12,6 @@ from app.api_schemas.rag import (
     RagStopRequestSchema,
     RagStopResponseSchema,
 )
-from app.core.container import Profile
 from app.dependencies import get_backbone, resolve_profile
 from app.errors.agent import ChatBusyError
 from app.errors.chat import ChatForbiddenError, ChatNotFoundError

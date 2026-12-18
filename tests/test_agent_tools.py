@@ -288,6 +288,8 @@ def test_search_documents_returns_chunk_ids_and_text(tmp_path):
     )
     # The results end by naming the markers to cite them with.
     assert output.endswith("Cite what you take from these results with their markers (#[1] #[2]).")
+    # A table result says it's only a sample and points at SQL.
+    assert "show only a sample of the table's rows" in output
 
 
 def test_search_documents_reports_no_evidence(tmp_path):

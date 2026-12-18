@@ -85,6 +85,14 @@ class SearchDocumentTool(AgentTool):
                     # Image chunks carry no text.
                     lines.append(header)
             markers = " ".join(dict.fromkeys(line.split(" ", 1)[0] for line in lines))
+            if any(chunk.plugin == "table" for chunk in chunks):
+                # A table chunk shows only a sample of its rows; models tend
+                # to answer from (or give up on) the sample instead of querying.
+                lines.append(
+                    "Results with plugin=table show only a sample of the table's rows. "
+                    "To find, count or list rows, query the table with "
+                    "perform_sql_to_document using its source_id."
+                )
             lines.append(f"Cite what you take from these results with their markers ({markers}).")
             return "\n\n".join(lines)
 

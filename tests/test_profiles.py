@@ -57,13 +57,22 @@ def _fake_build_profile():
     registry (`.config`, `.start()`, `.dispose()`) and the endpoints
     (`.rag_service`, `.agent_service`)."""
 
+    class FakeAgentService:
+        """The part of RagAgentService the registry calls."""
+
+        def is_running(self, chat_id):
+            return False
+
+        async def stop(self, chat_id):
+            return False
+
     class FakeProfile:
         def __init__(self, chat_id, config, backbone):
             self.chat_id = chat_id
             self.config = config
             self.backbone = backbone
             self.rag_service = object()  # not exercised by the config endpoints
-            self.agent_service = object()
+            self.agent_service = FakeAgentService()
             self.started = False
             self.disposed = False
             self.drop_collections = False
@@ -364,6 +373,7 @@ def test_build_profile_wires_the_pipeline(tmp_path):
     backbone.auth_service = object()
     backbone.chat_service = object()
     backbone.checkpointer = object()
+    backbone.ingest_queue = None  # the RagService falls back to a private queue
     backbone.model_cache_dir = str(tmp_path / "models")
     backbone._text_embedders = {}
     backbone._image_embedders = {}

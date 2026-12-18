@@ -31,6 +31,25 @@ MAX_SUBPROCESS_DEPTH = 5
 logger = logging.getLogger(__name__)
 
 
+async def delete_chat_records(
+    sql_storage: SqlStorage, file_storage: FileStorage, chat_id: str
+) -> None:
+    """Remove a chat's chunk rows, document rows, and stored files. Vectors
+    live in the chat's own collections, which the caller drops."""
+    await sql_storage.delete(CHUNK_TABLE_NAME, condition=lambda t: t.c.chat_id == chat_id)
+    documents = list(
+        await sql_storage.get_all(
+            DOCUMENT_METADATA_TABLE_NAME, condition=lambda t: t.c.chat_id == chat_id
+        )
+    )
+    for document in documents:
+        await file_storage.delete(document["file_path"])
+    if documents:
+        await sql_storage.delete(
+            DOCUMENT_METADATA_TABLE_NAME, condition=lambda t: t.c.chat_id == chat_id
+        )
+
+
 class IngestionService:
     """Runs a file (and any files emitted during processing) through the hook pipeline."""
 
@@ -268,10 +287,9 @@ class IngestionService:
     async def delete_chat(self, chat_id: str) -> None:
         """Reverse ingestion for a whole chat: remove every chunk, vector,
         document record, and stored file that belongs to it."""
-        chunk_condition = lambda t: t.c.chat_id == chat_id
         chunk_rows = list(
             await self._sql_storage.get_all(
-                CHUNK_TABLE_NAME, condition=chunk_condition
+                CHUNK_TABLE_NAME, condition=lambda t: t.c.chat_id == chat_id
             )
         )
         chunk_ids = [row["chunk_id"] for row in chunk_rows]
@@ -280,23 +298,7 @@ class IngestionService:
             # it does not hold.
             await self._text_vector_storage.delete(chunk_ids)
             await self._image_vector_storage.delete(chunk_ids)
-        if chunk_rows:
-            await self._sql_storage.delete(
-                CHUNK_TABLE_NAME, condition=chunk_condition
-            )
-
-        doc_condition = lambda t: t.c.chat_id == chat_id
-        doc_rows = list(
-            await self._sql_storage.get_all(
-                DOCUMENT_METADATA_TABLE_NAME, condition=doc_condition
-            )
-        )
-        for doc in doc_rows:
-            await self._file_storage.delete(doc["file_path"])
-        if doc_rows:
-            await self._sql_storage.delete(
-                DOCUMENT_METADATA_TABLE_NAME, condition=doc_condition
-            )
+        await delete_chat_records(self._sql_storage, self._file_storage, chat_id)
 
     async def get_file_metadata(self, source_id: str) -> dict | None:
         """The document record for one stored file, or None if absent."""

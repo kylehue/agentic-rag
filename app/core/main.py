@@ -46,6 +46,7 @@ def create_app(backbone: Backbone | None = None, build_profile=None) -> FastAPI:
         app.state.backbone = backbone
         app.state.registry = registry
         yield
+        await registry.close()
         await backbone.close()
 
     app = FastAPI(title="RAG API", version="1.0.0", lifespan=lifespan)

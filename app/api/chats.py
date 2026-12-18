@@ -48,12 +48,13 @@ async def chat_messages(
 async def delete_chat(
     chat_id: str, request: Request, user: str = Depends(require_user)
 ):
-    """Delete a chat entirely: its files, chunks, vectors, and conversation
-    history. Drops the chat's per-profile Chroma collections so they do not
-    accumulate on deleted chats."""
-    profile: Profile = await resolve_profile(request, user, chat_id=chat_id)
-    await profile.agent_service.delete_chat(chat_id)
-    await get_backbone(request).chat_service.delete(chat_id)
-    # Drop the profile's Chroma collections (its data is already gone from
-    # the shared SQL store via `agent_service.delete_chat`).
-    await get_registry(request).dispose(chat_id, drop_collections=True)
+    """Delete a chat entirely: running work, its files, chunks, vectors,
+    conversation history, and config."""
+    chat_service = get_backbone(request).chat_service
+    owner = await chat_service.username_of(chat_id)
+    if owner is None:
+        raise ChatNotFoundError(chat_id)
+    if owner != user:
+        raise ChatForbiddenError(chat_id)
+    await get_registry(request).delete_chat(chat_id)
+    await chat_service.delete(chat_id)

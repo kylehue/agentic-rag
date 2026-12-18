@@ -22,7 +22,9 @@ manages the per-chat profile cache.
 from __future__ import annotations
 
 import asyncio
+import threading
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -40,7 +42,9 @@ from app.api_schemas.config import (
 )
 from app.core.config import Settings, settings as default_settings
 from app.embedders.clip import ClipImageEmbedder
+from app.embedders.base import TextEmbedder
 from app.embedders.fastembed import FastEmbedder
+from app.errors.config import ConfigError
 from app.llm.openai import OpenAIProvider
 from app.mcp import McpClient
 from app.mcp.server import McpServer
@@ -62,6 +66,41 @@ from app.store_vector.local import LocalVectorStorage
 
 # The shared agent checkpointer's database file name, inside the agent dir.
 CHECKPOINT_DB_FILENAME = "checkpoints.sqlite"
+
+# Image models the pipeline can use, with the text encoder that embeds
+# queries into the same space. Other fastembed image models (ResNet, ...)
+# have no text side, so text queries could never match their vectors.
+CLIP_TEXT_MODELS = {
+    "Qdrant/clip-ViT-B-32-vision": "Qdrant/clip-ViT-B-32-text",
+}
+
+
+@cache
+def _supported_models() -> dict[str, frozenset[str]]:
+    from fastembed import TextEmbedding
+    from fastembed.rerank.cross_encoder import TextCrossEncoder
+
+    return {
+        "text": frozenset(m["model"] for m in TextEmbedding.list_supported_models()),
+        "reranker": frozenset(
+            m["model"] for m in TextCrossEncoder.list_supported_models()
+        ),
+    }
+
+
+def validate_model_names(config: PipelineConfig) -> None:
+    """Reject model names the pipeline can't load, before anything is
+    downloaded. Raises ConfigError."""
+    supported = _supported_models()
+    if config.text_embedder_model not in supported["text"]:
+        raise ConfigError(f"Unsupported text embedder model: {config.text_embedder_model!r}.")
+    if config.reranker_model not in supported["reranker"]:
+        raise ConfigError(f"Unsupported reranker model: {config.reranker_model!r}.")
+    if config.image_embedder_model not in CLIP_TEXT_MODELS:
+        raise ConfigError(
+            f"Unsupported image embedder model: {config.image_embedder_model!r} "
+            f"(supported: {', '.join(CLIP_TEXT_MODELS)})."
+        )
 
 
 class SharedCheckpointer(BaseCheckpointSaver):
@@ -164,9 +203,11 @@ class Backbone:
         self.ingest_queue = make_ingest_queue(s.INGEST_WORKERS)
 
         # Heavy model instances, shared across profiles by (type, model).
-        self._text_embedders: dict[tuple[str, int], FastEmbedder] = {}
+        # Profiles are built in worker threads, hence the lock.
+        self._text_embedders: dict[str, FastEmbedder] = {}
         self._image_embedders: dict[str, ClipImageEmbedder] = {}
         self._rerankers: dict[str, FastReranker] = {}
+        self._models_lock = threading.Lock()
 
     async def start(self) -> None:
         """Create the schema (every table, including chat configs) and start
@@ -180,39 +221,41 @@ class Backbone:
         await self.sql_storage.close()
         # Chroma has no explicit close; the PersistentClient is released on GC.
 
-    def get_text_embedder(self, model_name: str, batch_size: int) -> FastEmbedder:
-        """A shared FastEmbedder for a model (one per model+batch, cached)."""
-        key = (model_name, batch_size)
-        if key not in self._text_embedders:
-            self._text_embedders[key] = FastEmbedder(
-                model_name=model_name,
-                batch_size=batch_size,
-                cache_dir=self.model_cache_dir,
-            )
-        return self._text_embedders[key]
+    def get_text_embedder(self, model_name: str, batch_size: int) -> TextEmbedder:
+        """The shared FastEmbedder for a model (loaded once per model), at the
+        given batch size."""
+        with self._models_lock:
+            if model_name not in self._text_embedders:
+                self._text_embedders[model_name] = FastEmbedder(
+                    model_name=model_name,
+                    batch_size=batch_size,
+                    cache_dir=self.model_cache_dir,
+                )
+            return self._text_embedders[model_name].with_batch_size(batch_size)
 
     def get_image_embedder(self, image_model: str) -> ClipImageEmbedder:
-        """A shared CLIP image embedder (one per image model, cached).
-
-        The paired CLIP text model is fixed to the server default; a client
-        that wants a different CLIP family should use a text-only pipeline.
-        """
-        if image_model not in self._image_embedders:
-            self._image_embedders[image_model] = ClipImageEmbedder(
-                text_model=self.settings.CLIP_TEXT_MODEL,
-                image_model=image_model,
-                cache_dir=self.model_cache_dir,
-            )
-        return self._image_embedders[image_model]
+        """A shared CLIP image embedder (one per image model, cached), paired
+        with the text encoder of the same CLIP model."""
+        with self._models_lock:
+            if image_model not in self._image_embedders:
+                self._image_embedders[image_model] = ClipImageEmbedder(
+                    text_model=CLIP_TEXT_MODELS.get(
+                        image_model, self.settings.CLIP_TEXT_MODEL
+                    ),
+                    image_model=image_model,
+                    cache_dir=self.model_cache_dir,
+                )
+            return self._image_embedders[image_model]
 
     def get_reranker(self, model_name: str) -> FastReranker:
         """A shared reranker (one per model, cached)."""
-        if model_name not in self._rerankers:
-            self._rerankers[model_name] = FastReranker(
-                model_name=model_name,
-                cache_dir=self.model_cache_dir,
-            )
-        return self._rerankers[model_name]
+        with self._models_lock:
+            if model_name not in self._rerankers:
+                self._rerankers[model_name] = FastReranker(
+                    model_name=model_name,
+                    cache_dir=self.model_cache_dir,
+                )
+            return self._rerankers[model_name]
 
 
 @dataclass
@@ -236,7 +279,7 @@ class Profile:
     image_vector_storage: LocalVectorStorage
     # The shared model instances this profile references (kept for the record;
     # they are owned by the backbone and must not be unloaded per profile).
-    text_embedder: FastEmbedder = field(repr=False)
+    text_embedder: TextEmbedder = field(repr=False)
     image_embedder: ClipImageEmbedder = field(repr=False)
     reranker: FastReranker | None = field(default=None, repr=False)
 
@@ -270,8 +313,10 @@ def build_profile(config: PipelineConfig, backbone: Backbone, chat_id: str) -> P
 
     The per-chat Chroma collections and the `RagService`/`RagAgentService` are
     profile-owned; everything heavy (storages, checkpointer, model instances)
-    is pulled from the backbone.
+    is pulled from the backbone. Raises ConfigError for model names the
+    pipeline can't load.
     """
+    validate_model_names(config)
     text_vector_storage = LocalVectorStorage(
         collection_name=collection_name(chat_id, "text"),
         client=backbone.chroma_client,

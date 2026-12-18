@@ -155,3 +155,37 @@ def test_text_embedder_is_shared_across_batch_sizes(tmp_path, monkeypatch):
     b = backbone.get_text_embedder("m", 64)
     assert loads == ["m"]
     assert a[0] is b[0] and (a[1], b[1]) == (8, 64)
+
+
+def test_a_slow_model_load_does_not_block_other_models(tmp_path, monkeypatch):
+    import threading
+
+    import app.core.container as container
+    from test_profiles import _make_settings
+
+    release = threading.Event()
+
+    class SlowReranker:
+        def __init__(self, **kwargs):
+            release.wait(5)
+
+    class QuickEmbedder:
+        def __init__(self, **kwargs):
+            pass
+
+        def with_batch_size(self, batch_size):
+            return self
+
+    monkeypatch.setattr(container, "FastReranker", SlowReranker)
+    monkeypatch.setattr(container, "FastEmbedder", QuickEmbedder)
+    backbone = container.Backbone(_make_settings(tmp_path))
+
+    slow = threading.Thread(target=backbone.get_reranker, args=("r",))
+    slow.start()
+    done = threading.Event()
+    threading.Thread(
+        target=lambda: (backbone.get_text_embedder("t", 8), done.set())
+    ).start()
+    assert done.wait(2), "the embedder waited for the reranker's download"
+    release.set()
+    slow.join(5)

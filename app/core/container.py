@@ -218,11 +218,13 @@ class Backbone:
         self.ingest_queue = make_ingest_queue(s.INGEST_WORKERS)
 
         # Heavy model instances, shared across profiles by (type, model).
-        # Profiles are built in worker threads, hence the lock.
+        # Profiles are built in worker threads, hence the locks: one per
+        # model, so a slow download of one model doesn't hold up the others.
         self._text_embedders: dict[str, FastEmbedder] = {}
         self._image_embedders: dict[str, ClipImageEmbedder] = {}
         self._rerankers: dict[str, FastReranker] = {}
-        self._models_lock = threading.Lock()
+        self._model_locks: dict[tuple[str, str], threading.Lock] = {}
+        self._model_locks_guard = threading.Lock()
 
     async def start(self) -> None:
         """Create the schema (every table, including chat configs) and start
@@ -249,10 +251,14 @@ class Backbone:
         await self.sql_storage.close()
         # Chroma has no explicit close; the PersistentClient is released on GC.
 
+    def _model_lock(self, kind: str, model_name: str) -> threading.Lock:
+        with self._model_locks_guard:
+            return self._model_locks.setdefault((kind, model_name), threading.Lock())
+
     def get_text_embedder(self, model_name: str, batch_size: int) -> TextEmbedder:
         """The shared FastEmbedder for a model (loaded once per model), at the
         given batch size."""
-        with self._models_lock:
+        with self._model_lock("text", model_name):
             if model_name not in self._text_embedders:
                 self._text_embedders[model_name] = FastEmbedder(
                     model_name=model_name,
@@ -264,7 +270,7 @@ class Backbone:
     def get_image_embedder(self, image_model: str) -> ClipImageEmbedder:
         """A shared CLIP image embedder (one per image model, cached), paired
         with the text encoder of the same CLIP model."""
-        with self._models_lock:
+        with self._model_lock("image", image_model):
             if image_model not in self._image_embedders:
                 self._image_embedders[image_model] = ClipImageEmbedder(
                     text_model=CLIP_TEXT_MODELS.get(
@@ -277,7 +283,7 @@ class Backbone:
 
     def get_reranker(self, model_name: str) -> FastReranker:
         """A shared reranker (one per model, cached)."""
-        with self._models_lock:
+        with self._model_lock("reranker", model_name):
             if model_name not in self._rerankers:
                 self._rerankers[model_name] = FastReranker(
                     model_name=model_name,

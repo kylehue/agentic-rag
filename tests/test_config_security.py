@@ -199,3 +199,18 @@ def test_registry_rejects_a_private_llm_url(tmp_path):
             await env["backbone"].close()
 
     asyncio.run(run())
+
+
+def test_mcp_servers_can_be_set_from_the_environment(monkeypatch):
+    monkeypatch.setenv(
+        "MCP_SERVERS", '[{"name": "search", "url": "https://search.example/mcp"}]'
+    )
+    s = Settings(_env_file=None)
+    assert [server.url for server in s.MCP_SERVERS] == ["https://search.example/mcp"]
+    assert [server.name for server in PipelineConfig.default(s).mcp_servers] == ["search"]
+
+
+def test_defaults_do_not_call_third_party_services():
+    s = Settings(_env_file=None)
+    assert s.MCP_SERVERS == []
+    assert s.OPENAI_BASE_URL == "https://api.openai.com/v1"

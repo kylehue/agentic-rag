@@ -1,5 +1,7 @@
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
 
 
 @dataclass(frozen=True)
@@ -21,3 +23,12 @@ class ToolsetInfo:
 
     name: str
     tools: list[ToolInfo] = field(default_factory=list)
+
+
+class McpServerSettings(BaseModel):
+    """One MCP server as configured in the server settings (MCP_SERVERS)."""
+
+    name: str
+    url: str
+    transport: Literal["streamable_http", "sse"] = "streamable_http"
+    headers: dict[str, str] = Field(default_factory=dict)

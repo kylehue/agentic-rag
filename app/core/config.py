@@ -1,32 +1,21 @@
-from typing import Literal
-
-from pydantic import BaseModel
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from app.mcp.server import McpServer
+from app.mcp.models import McpServerSettings
 from app.plugins.text import PartitionStrategy
 
 
 class Settings(BaseSettings):
     # api keys
     UNSTRUCTURED_API_KEY: str = ""
-    GOOGLE_API_KEY: str = ""
     OPENAI_API_KEY: str = ""
-    OPENROUTER_API_KEY: str = ""
-    HF_TOKEN: str = ""
 
-    # llm models
-    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
-    OPENAI_BASE_URL: str = "https://llmrouter.boyemma.com/v1"
-    OPENAI_MODEL: str = "auto"
-    # The auxiliary OpenRouter LLM (openrouter_llm in the container). Defaults
-    # to OpenRouter's free-model router. Used for cheap work like image
-    # description, kept separate from the pipeline LLM.
-    OPENROUTER_BASE_URL: str = "https://openrouter.ai/api/v1"
-    OPENROUTER_MODEL: str = "openrouter/free"
+    # The default LLM for new chats: any OpenAI-compatible endpoint. It must
+    # support tool calling and vision. Chats can override it in their
+    # settings (with their own key).
+    OPENAI_BASE_URL: str = "https://api.openai.com/v1"
+    OPENAI_MODEL: str = "gpt-4o-mini"
 
     # embedding models
-    GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-2"
     FASTEMBED_MODEL: str = "BAAI/bge-small-en-v1.5"
 
     # reranker model (fastembed cross-encoder; re-ranks retrieved chunks)
@@ -55,8 +44,6 @@ class Settings(BaseSettings):
     SQL_LOCAL_STORAGE_DIR: str = "./.storage/sql"
     FILE_LOCAL_STORAGE_DIR: str = "./.storage/file"
     VECTOR_LOCAL_STORAGE_DIR: str = "./.storage/vector"
-    VECTOR_COLLECTION_NAME: str = "document_chunks"
-    IMAGE_VECTOR_COLLECTION_NAME: str = "image_chunks"
     AGENT_LOCAL_STORAGE_DIR: str = "./.storage/agent"
 
     # Let chats point their LLM or MCP servers at loopback/private-network
@@ -86,14 +73,11 @@ class Settings(BaseSettings):
     # batch's files ingest in parallel up to this limit).
     INGEST_WORKERS: int = 2
 
-    # MCP servers the agent connects to (client direction); pydantic-settings
-    # JSON-decodes the value from the env. Empty means no MCP.
-    MCP_SERVERS: list[McpServer] = [
-        McpServer(
-            name="parallel",
-            url="https://search.parallel.ai/mcp",
-        )
-    ]
+    # MCP servers new chats connect to (client direction), as JSON, e.g.
+    # MCP_SERVERS='[{"name": "parallel", "url": "https://search.parallel.ai/mcp"}]'.
+    # Empty means no MCP. These servers see the agent's tool calls, so only
+    # list ones you trust with your users' questions.
+    MCP_SERVERS: list[McpServerSettings] = []
 
     model_config = SettingsConfigDict(
         env_file=".env",

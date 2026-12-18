@@ -116,6 +116,10 @@ def table_match(prediction: str, gold_answers: list[str]) -> float:
     pred_low = prediction.lower()
     for value in gold_answers:
         stripped = str(value).strip()
+        if not stripped:
+            # A NULL cell in the gold result: there's no text to look for, and
+            # its row is still checked through the row's other values.
+            continue
         try:
             if str(float(stripped.replace(",", ""))) in pred_nums:
                 continue

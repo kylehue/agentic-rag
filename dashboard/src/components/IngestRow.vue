@@ -9,6 +9,8 @@ const props = defineProps<{
     row: IngestRowState;
 }>();
 
+const emit = defineEmits<{ dismiss: [] }>();
+
 const running = computed(
     () => props.row.status === "queued" || props.row.status === "running",
 );
@@ -50,11 +52,17 @@ const stageLabel = computed(() => {
                     class="h-3.5 w-3.5 shrink-0 text-primary"
                     data-testid="ingest-check"
                 />
-                <X
+                <button
                     v-else
-                    class="h-3.5 w-3.5 shrink-0 text-destructive"
+                    type="button"
+                    class="rounded-sm text-destructive hover:bg-destructive/10"
+                    :aria-label="`Dismiss the failed ingest of ${row.filename}`"
+                    title="Dismiss"
                     data-testid="ingest-cross"
-                />
+                    @click="emit('dismiss')"
+                >
+                    <X class="h-3.5 w-3.5 shrink-0" />
+                </button>
             </div>
             <p class="text-muted-foreground" data-testid="ingest-stage">
                 {{ stageLabel }}

@@ -48,14 +48,12 @@ const subtitle = computed(() =>
             size="icon"
             class="h-8 w-8 text-muted-foreground hover:text-foreground"
             :aria-label="
-                store.theme === 'dark'
-                    ? 'Switch to light theme'
-                    : 'Switch to dark theme'
+                store.isDark ? 'Switch to light theme' : 'Switch to dark theme'
             "
             data-testid="theme-toggle"
             @click="store.toggleTheme()"
         >
-            <Sun v-if="store.theme === 'dark'" class="h-4 w-4" />
+            <Sun v-if="store.isDark" class="h-4 w-4" />
             <Moon v-else class="h-4 w-4" />
         </Button>
         <Button
@@ -63,6 +61,12 @@ const subtitle = computed(() =>
             size="icon"
             class="h-8 w-8 text-muted-foreground hover:text-foreground"
             aria-label="Settings"
+            :title="
+                store.activeChatId
+                    ? 'Settings'
+                    : 'Settings belong to a chat: ask a question or add a file first'
+            "
+            :disabled="!store.activeChatId"
             data-testid="open-settings"
             @click="config.open()"
         >

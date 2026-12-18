@@ -57,7 +57,7 @@ describe("ChatConfigSheet", () => {
     async function openAndLoad() {
         const wrapper = mount(ChatConfigSheet, { props: {} });
         configStore.isOpen = true;
-        await configStore.load();
+        await configStore.load("c1");
         await wrapper.vm.$nextTick();
         return wrapper;
     }
@@ -137,10 +137,11 @@ describe("ChatConfigSheet", () => {
             (wrapper.find('[data-testid="cfg-text-emb"]').element as HTMLSelectElement)
                 .disabled,
         ).toBe(true);
+        // The reranker only reorders results, so it is never locked.
         expect(
             (wrapper.find('[data-testid="cfg-reranker"]').element as HTMLSelectElement)
                 .disabled,
-        ).toBe(true);
+        ).toBe(false);
     });
 
     it("the Save button is disabled when nothing changed", async () => {

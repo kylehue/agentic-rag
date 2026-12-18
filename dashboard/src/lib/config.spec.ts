@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PipelineConfig } from "@/api/types";
-import { buildUpdate, parseHeaders, toDraft } from "./config";
+import { buildUpdate, parseHeaders, toDraft, validateDraft } from "./config";
 
 function sampleConfig(): PipelineConfig {
     return {
@@ -87,19 +87,51 @@ describe("buildUpdate", () => {
         expect(update.mcp_servers).toEqual([]);
     });
 
-    it("detects an MCP url change with preserved masked headers", () => {
+    it("detects an MCP url change, which needs the headers re-entered", () => {
         const original = sampleConfig();
         const draft = toDraft(original);
         draft.mcpServers[0].url = "https://mcp2.example/sse";
         const update = buildUpdate(original, draft);
-        expect(update.mcp_servers).toEqual([
-            {
-                name: "parallel",
-                url: "https://mcp2.example/sse",
-                transport: "streamable_http",
-                headers: { Authorization: "****" },
-            },
-        ]);
+        expect(update.mcp_servers?.[0].url).toBe("https://mcp2.example/sse");
+        // The masked value can't follow the server to a new URL.
+        expect(validateDraft(original, draft).join(" ")).toContain("Enter them again");
+        draft.mcpServers[0].headersJson = '{"Authorization": "Bearer new"}';
+        expect(validateDraft(original, draft)).toEqual([]);
+    });
+
+    it("detects a headers-only MCP change", () => {
+        const original = sampleConfig();
+        const draft = toDraft(original);
+        draft.mcpServers[0].headersJson = '{"Authorization": "Bearer real"}';
+        const update = buildUpdate(original, draft);
+        expect(update.mcp_servers?.[0].headers).toEqual({
+            Authorization: "Bearer real",
+        });
+    });
+
+    it("sends an emptied header set so headers can be removed", () => {
+        const original = sampleConfig();
+        const draft = toDraft(original);
+        draft.mcpServers[0].headersJson = "";
+        expect(buildUpdate(original, draft).mcp_servers?.[0].headers).toEqual({});
+    });
+
+    it("never sends an empty number field", () => {
+        const original = sampleConfig();
+        const draft = toDraft(original);
+        draft.retrievalTopK = null;
+        expect(buildUpdate(original, draft)).toEqual({});
+        expect(validateDraft(original, draft).join(" ")).toContain("Top K");
+    });
+
+    it("flags out-of-range numbers and invalid header JSON", () => {
+        const original = sampleConfig();
+        const draft = toDraft(original);
+        draft.candidatePoolSize = 10_000;
+        draft.mcpServers[0].headersJson = '{"Authorization": "Bearer x"';
+        const errors = validateDraft(original, draft).join(" ");
+        expect(errors).toContain("between 1 and 500");
+        expect(errors).toContain("JSON object");
     });
 
     it("adds a new MCP server", () => {
@@ -117,6 +149,7 @@ describe("buildUpdate", () => {
             name: "new",
             url: "https://new.example",
             transport: "sse",
+            headers: {},
         });
     });
 });
@@ -125,9 +158,13 @@ describe("parseHeaders", () => {
     it("parses a headers JSON object", () => {
         expect(parseHeaders('{"a":"b"}')).toEqual({ a: "b" });
     });
-    it("returns null for empty or invalid input", () => {
-        expect(parseHeaders("")).toBeNull();
+    it("treats an empty field as no headers", () => {
+        expect(parseHeaders("")).toEqual({});
+        expect(parseHeaders("   ")).toEqual({});
+    });
+    it("returns null for invalid input", () => {
         expect(parseHeaders("not json")).toBeNull();
         expect(parseHeaders("[1,2]")).toBeNull();
+        expect(parseHeaders('{"a": 1}')).toBeNull();
     });
 });

@@ -295,4 +295,48 @@ describe("ask flow", () => {
             { kind: "user", id: 99, content: "other" },
         ]);
     });
+
+    it("shows the server's error frame on the failed turn", async () => {
+        mockAnswerStream([
+            ["chat", { chat_id: "c1" }],
+            ["error", { detail: "The LLM endpoint refused the request." }],
+        ]);
+
+        await store.ask("q");
+
+        const assistant = store.messages[1];
+        expect(assistant.kind === "assistant" && assistant.failed).toBe(true);
+        if (assistant.kind === "assistant")
+            expect(assistant.error).toBe("The LLM endpoint refused the request.");
+    });
+
+    it("flags a stream that ends without an answer", async () => {
+        mockAnswerStream([["chat", { chat_id: "c1" }]]);
+
+        await store.ask("q");
+
+        const assistant = store.messages[1];
+        expect(assistant.kind === "assistant" && assistant.failed).toBe(true);
+    });
+
+    it("stops locally before the server named the chat", async () => {
+        store.activeChatId = null;
+        vi.mocked(api.answerStream).mockImplementation(
+            (
+                _query: string,
+                _chatId: string | null | undefined,
+                signal?: AbortSignal,
+            ) => framesUntilAbort(signal ?? new AbortController().signal, []),
+        );
+
+        const pending = store.ask("q");
+        await vi.waitFor(() => expect(store.streaming).toBe(true));
+        await store.stop();
+        await pending;
+
+        expect(store.streaming).toBe(false);
+        expect(vi.mocked(api.stopAnswer)).not.toHaveBeenCalled();
+        const assistant = store.messages[1];
+        expect(assistant.kind === "assistant" && assistant.failed).toBe(false);
+    });
 });

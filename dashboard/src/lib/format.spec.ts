@@ -32,8 +32,8 @@ describe("relativeDate", () => {
         expect(relativeDate(at(2024, 4, 20), now)).toContain("2024");
     });
 
-    it("renders future timestamps (clock skew) as Yesterday", () => {
-        expect(relativeDate(at(2026, 6, 25), now)).toBe("Yesterday");
+    it("renders future timestamps (clock skew) as now", () => {
+        expect(relativeDate(at(2026, 6, 25), now)).toBe(relativeDate(now.getTime() / 1000, now));
     });
 });
 

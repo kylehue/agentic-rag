@@ -104,9 +104,29 @@ describe("applyTheme", () => {
 });
 
 describe("nextTheme", () => {
+    function systemPrefersDark(dark: boolean): void {
+        vi.stubGlobal(
+            "matchMedia",
+            vi.fn().mockReturnValue({
+                matches: dark,
+                media: "",
+                addEventListener: () => {},
+                removeEventListener: () => {},
+            }),
+        );
+    }
+
+    afterEach(() => vi.unstubAllGlobals());
+
     it("toggles between light and dark", () => {
         expect(nextTheme("light")).toBe("dark");
         expect(nextTheme("dark")).toBe("light");
+    });
+
+    it("flips what the system theme shows on the first click", () => {
+        systemPrefersDark(true);
         expect(nextTheme("system")).toBe("light");
+        systemPrefersDark(false);
+        expect(nextTheme("system")).toBe("dark");
     });
 });

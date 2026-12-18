@@ -46,7 +46,7 @@ describe("config store", () => {
             chat_id: "c1",
             config: fixture,
         });
-        await store.load();
+        await store.load("c1");
         expect(store.original).toEqual(fixture);
         expect(store.draft?.retrievalTopK).toBe(5);
         expect(store.chatId).toBe("c1");
@@ -58,7 +58,7 @@ describe("config store", () => {
             chat_id: "c1",
             config: configFixture(),
         });
-        await store.load();
+        await store.load("c1");
         store.draft!.retrievalTopK = 9;
         expect(store.hasChanges).toBe(true);
     });
@@ -68,7 +68,7 @@ describe("config store", () => {
             chat_id: "c1",
             config: configFixture(),
         });
-        await store.load();
+        await store.load("c1");
         store.draft!.retrievalTopK = 9;
         const saved = configFixture();
         saved.retrieval_top_k = 9;
@@ -89,7 +89,7 @@ describe("config store", () => {
             chat_id: "c1",
             config: configFixture(),
         });
-        await store.load();
+        await store.load("c1");
         await store.save();
         expect(api.updateChatConfig).not.toHaveBeenCalled();
     });
@@ -99,7 +99,7 @@ describe("config store", () => {
             chat_id: "c1",
             config: configFixture(),
         });
-        await store.load();
+        await store.load("c1");
         store.draft!.retrievalTopK = 9;
         expect(store.hasChanges).toBe(true);
         store.reset();
@@ -112,7 +112,7 @@ describe("config store", () => {
             chat_id: "c1",
             config: configFixture(),
         });
-        await store.load();
+        await store.load("c1");
         store.draft!.textEmbedderModel = "bge-large-en-v1.5";
         vi.mocked(api.updateChatConfig).mockRejectedValue(
             new ApiError(409, "embedder locked"),
@@ -122,18 +122,66 @@ describe("config store", () => {
         expect(store.saving).toBe(false);
     });
 
-    it("creates a chat when there is none active", async () => {
-        app.activeChatId = null;
-        vi.mocked(api.createChat).mockResolvedValue({ chat_id: "c2" });
-        vi.mocked(api.listChats).mockResolvedValue([
-            { chat_id: "c2", created_at: 1, sources: [] },
-        ]);
+    it("never creates a chat, and drops the draft when the chat changes", async () => {
         vi.mocked(api.getChatConfig).mockResolvedValue({
-            chat_id: "c2",
+            chat_id: "c1",
             config: configFixture(),
         });
-        await store.load();
-        expect(api.createChat).toHaveBeenCalled();
+        await store.load("c1");
+        store.draft!.retrievalTopK = 9;
+
+        app.activeChatId = null;
+        await Promise.resolve();
+        store.open();
+        expect(api.createChat).not.toHaveBeenCalled();
+        expect(store.isOpen).toBe(false);
+        expect(store.draft).toBeNull();
+        expect(store.chatId).toBeNull();
+    });
+
+    it("ignores a config that arrives after the user switched chats", async () => {
+        let resolveSlow!: (value: { chat_id: string; config: PipelineConfig }) => void;
+        vi.mocked(api.getChatConfig)
+            .mockImplementationOnce(() => new Promise((r) => (resolveSlow = r)))
+            .mockResolvedValueOnce({ chat_id: "c2", config: { ...configFixture(), retrieval_top_k: 7 } });
+        const slow = store.load("c1");
+        await store.load("c2");
+        resolveSlow({ chat_id: "c1", config: configFixture() });
+        await slow;
         expect(store.chatId).toBe("c2");
+        expect(store.draft?.retrievalTopK).toBe(7);
+    });
+
+    it("an ingestion save sends only the ingestion fields", async () => {
+        vi.mocked(api.getChatConfig).mockResolvedValue({
+            chat_id: "c1",
+            config: configFixture(),
+        });
+        await store.load("c1");
+        store.draft!.retrievalTopK = 9; // an unsaved edit in Settings
+        store.draft!.textPartitionStrategy = "hi_res";
+        vi.mocked(api.updateChatConfig).mockResolvedValue({
+            chat_id: "c1",
+            config: { ...configFixture(), text_partition_strategy: "hi_res" },
+        });
+        await store.saveIngestion();
+        expect(api.updateChatConfig).toHaveBeenCalledWith("c1", {
+            text_partition_strategy: "hi_res",
+        });
+        // The Settings edit is still pending, not lost.
+        expect(store.draft!.retrievalTopK).toBe(9);
+        expect(store.hasIngestionChanges).toBe(false);
+    });
+
+    it("blocks saving an invalid draft", async () => {
+        vi.mocked(api.getChatConfig).mockResolvedValue({
+            chat_id: "c1",
+            config: configFixture(),
+        });
+        await store.load("c1");
+        store.draft!.retrievalTopK = 0;
+        await store.save();
+        expect(api.updateChatConfig).not.toHaveBeenCalled();
+        expect(store.error).toContain("Top K");
     });
 });

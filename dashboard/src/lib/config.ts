@@ -6,7 +6,17 @@ import type {
 } from "@/api/types";
 
 // The sentinel the server uses for masked secrets (see PipelineConfig.masked).
-const MASK = "****";
+export const MASK = "****";
+
+// Mirrors the server's PipelineConfigUpdate limits.
+export const LIMITS = {
+    retrievalTopK: { min: 1, max: 50, label: "Top K" },
+    candidatePoolSize: { min: 1, max: 500, label: "Candidate pool size" },
+    agentMaxToolRounds: { min: 1, max: 50, label: "Agent tool rounds" },
+    embeddingBatchSize: { min: 1, max: 512, label: "Embedding batch size" },
+} as const;
+
+const MCP_NAME = /^[A-Za-z0-9_-]{1,40}$/;
 
 export interface McpDraft {
     name: string;
@@ -86,19 +96,29 @@ export function buildUpdate(
         llm.api_key = draft.llm.api_key;
     if (Object.keys(llm).length > 0) update.llm = llm;
 
-    // Scalars / booleans.
-    if (draft.retrievalTopK !== original.retrieval_top_k)
-        update.retrieval_top_k = draft.retrievalTopK ?? undefined;
-    if (draft.candidatePoolSize !== original.candidate_pool_size)
-        update.candidate_pool_size = draft.candidatePoolSize ?? undefined;
+    // Scalars / booleans. An empty number field is a validation error (see
+    // validateDraft), never an omitted field.
+    if (draft.retrievalTopK !== null && draft.retrievalTopK !== original.retrieval_top_k)
+        update.retrieval_top_k = draft.retrievalTopK;
+    if (
+        draft.candidatePoolSize !== null &&
+        draft.candidatePoolSize !== original.candidate_pool_size
+    )
+        update.candidate_pool_size = draft.candidatePoolSize;
     if (draft.textPartitionStrategy !== original.text_partition_strategy)
         update.text_partition_strategy = draft.textPartitionStrategy;
     if (draft.unstructuredUseApi !== original.unstructured_use_api)
         update.unstructured_use_api = draft.unstructuredUseApi;
-    if (draft.unstructuredApiKey !== original.unstructured_api_key)
+    if (
+        draft.unstructuredApiKey !== original.unstructured_api_key &&
+        draft.unstructuredApiKey !== MASK
+    )
         update.unstructured_api_key = draft.unstructuredApiKey;
-    if (draft.agentMaxToolRounds !== original.agent_max_tool_rounds)
-        update.agent_max_tool_rounds = draft.agentMaxToolRounds ?? undefined;
+    if (
+        draft.agentMaxToolRounds !== null &&
+        draft.agentMaxToolRounds !== original.agent_max_tool_rounds
+    )
+        update.agent_max_tool_rounds = draft.agentMaxToolRounds;
     if (draft.imageUseLlmDescription !== original.image_use_llm_description)
         update.image_use_llm_description = draft.imageUseLlmDescription;
     if (draft.textEmbedderModel !== original.text_embedder_model)
@@ -107,23 +127,31 @@ export function buildUpdate(
         update.image_embedder_model = draft.imageEmbedderModel;
     if (draft.rerankerModel !== original.reranker_model)
         update.reranker_model = draft.rerankerModel;
-    if (draft.embeddingBatchSize !== original.embedding_batch_size)
-        update.embedding_batch_size = draft.embeddingBatchSize ?? undefined;
+    if (
+        draft.embeddingBatchSize !== null &&
+        draft.embeddingBatchSize !== original.embedding_batch_size
+    )
+        update.embedding_batch_size = draft.embeddingBatchSize;
 
-    // MCP servers: name-keyed. Only sent when the set of (name, url, transport)
-    // changed, so reordering or adding/removing/renaming triggers a save.
-    // Headers echo the masked values for untouched servers, which the server
-    // preserves.
-    const originalSig = mcpSignature(original.mcp_servers);
-    const draftSig = mcpSignatureFromDraft(draft.mcpServers);
+    // MCP servers: name-keyed, sent whole when anything about them changed
+    // (order, names, urls, transports or headers). Each server's headers are
+    // its full header set: masked values mean "keep", a removed key is
+    // removed.
+    const originalSig = mcpSignature(
+        original.mcp_servers.map((s) => ({ ...s, headers: s.headers ?? {} })),
+    );
+    const draftSig = mcpSignature(
+        draft.mcpServers.map((s) => ({
+            ...s,
+            headers: parseHeaders(s.headersJson) ?? { "invalid json": s.headersJson },
+        })),
+    );
     if (originalSig !== draftSig) {
         update.mcp_servers = draft.mcpServers.map((s): McpServerConfigUpdate => {
             const out: McpServerConfigUpdate = { name: s.name };
             if (s.url) out.url = s.url;
             if (s.transport) out.transport = s.transport;
-            const headers = parseHeaders(s.headersJson);
-            if (headers && Object.keys(headers).length > 0)
-                out.headers = headers;
+            out.headers = parseHeaders(s.headersJson) ?? {};
             return out;
         });
     }
@@ -131,19 +159,84 @@ export function buildUpdate(
     return update;
 }
 
-function mcpSignature(servers: { name: string; url: string; transport: string }[]): string {
-    return servers.map((s) => `${s.name}|${s.url}|${s.transport}`).join(";");
+function mcpSignature(
+    servers: {
+        name: string;
+        url: string;
+        transport: string;
+        headers: Record<string, string>;
+    }[],
+): string {
+    return JSON.stringify(
+        servers.map((s) => [
+            s.name,
+            s.url,
+            s.transport,
+            Object.entries(s.headers).sort(([a], [b]) => a.localeCompare(b)),
+        ]),
+    );
 }
 
-function mcpSignatureFromDraft(draft: McpDraft[]): string {
-    return mcpSignature(draft);
+// Problems that would make a save fail or do something the user didn't
+// mean. Save stays disabled while there are any.
+export function validateDraft(
+    original: PipelineConfig,
+    draft: DraftConfig,
+): string[] {
+    const errors: string[] = [];
+    for (const [key, limit] of Object.entries(LIMITS)) {
+        const value = draft[key as keyof typeof LIMITS];
+        if (value === null || !Number.isInteger(value))
+            errors.push(`${limit.label} must be a whole number.`);
+        else if (value < limit.min || value > limit.max)
+            errors.push(`${limit.label} must be between ${limit.min} and ${limit.max}.`);
+    }
+    if (!draft.llm.model.trim()) errors.push("The LLM model is required.");
+    if (!/^https?:\/\//.test(draft.llm.base_url.trim()))
+        errors.push("The LLM base URL must start with http:// or https://.");
+
+    const byName = new Map(original.mcp_servers.map((s) => [s.name, s]));
+    const names = new Set<string>();
+    for (const server of draft.mcpServers) {
+        const label = server.name || "An MCP server";
+        if (!MCP_NAME.test(server.name))
+            errors.push(
+                `${label}: names use letters, digits, dashes or underscores (up to 40).`,
+            );
+        if (names.has(server.name)) errors.push(`${label}: the name is used twice.`);
+        names.add(server.name);
+        if (!/^https?:\/\//.test(server.url.trim()))
+            errors.push(`${label}: the URL must start with http:// or https://.`);
+        const headers = parseHeaders(server.headersJson);
+        if (server.headersJson.trim() && headers === null) {
+            errors.push(`${label}: headers must be a JSON object of strings.`);
+            continue;
+        }
+        const masked = Object.entries(headers ?? {})
+            .filter(([, value]) => value === MASK)
+            .map(([key]) => key);
+        const existing = byName.get(server.name);
+        const sameHost = existing !== undefined && existing.url === server.url;
+        if (masked.length > 0 && !sameHost)
+            errors.push(
+                `${label}: saved header values (${masked.join(", ")}) can't move to a new name or URL. Enter them again.`,
+            );
+    }
+    return errors;
 }
 
+// The headers object, {} for an empty field, or null when the text isn't a
+// JSON object of string values.
 export function parseHeaders(json: string): Record<string, string> | null {
-    if (!json || !json.trim()) return null;
+    if (!json || !json.trim()) return {};
     try {
         const parsed: unknown = JSON.parse(json);
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        if (
+            parsed &&
+            typeof parsed === "object" &&
+            !Array.isArray(parsed) &&
+            Object.values(parsed).every((v) => typeof v === "string")
+        ) {
             return parsed as Record<string, string>;
         }
         return null;

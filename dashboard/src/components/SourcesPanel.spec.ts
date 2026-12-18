@@ -94,6 +94,24 @@ describe("SourcesPanel", () => {
         );
     });
 
+    it("dismisses a failed row", async () => {
+        store.ingests = {
+            j1: {
+                filename: "bad.txt",
+                jobId: "j1",
+                status: "error",
+                stage: "failed",
+                pluginState: null,
+                chunkCount: null,
+                error: "Invalid document.",
+                progress: 100,
+            },
+        };
+        const wrapper = mount(SourcesPanel);
+        await wrapper.find('[data-testid="ingest-cross"]').trigger("click");
+        expect(store.ingests).toEqual({});
+    });
+
     it("renders file rows with kind label and short id", () => {
         store.activeChatFiles = [
             {

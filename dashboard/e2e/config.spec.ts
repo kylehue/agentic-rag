@@ -30,8 +30,22 @@ async function signUp(page: import("@playwright/test").Page): Promise<void> {
     await expect(page.getByTestId("sidebar")).toBeVisible();
 }
 
+// Settings belong to a chat, so the gear is disabled on the "New chat"
+// screen. Create a chat through the API (same session cookie) and open it.
+const API_BASE = process.env.VITE_RAG_BASE_URL ?? "http://localhost:8000";
+
+async function openNewChat(page: import("@playwright/test").Page): Promise<void> {
+    await expect(page.getByTestId("open-settings")).toBeDisabled();
+    const response = await page.request.post(`${API_BASE}/chats`);
+    expect(response.ok()).toBe(true);
+    await page.reload();
+    await page.getByTestId("chat-row").first().click();
+    await expect(page.getByTestId("open-settings")).toBeEnabled();
+}
+
 test("view, edit, and save the chat config (round trip)", async ({ page }) => {
     await signUp(page);
+    await openNewChat(page);
 
     // Open the settings sheet from the chat header gear.
     await page.getByTestId("open-settings").click();
@@ -72,6 +86,7 @@ test("model fields render as dropdowns, and the strategy shows an explanation", 
     page,
 }) => {
     await signUp(page);
+    await openNewChat(page);
 
     await page.getByTestId("open-settings").click();
     await expect(page.getByTestId("config-body")).toBeVisible();
@@ -111,7 +126,7 @@ test("model fields render as dropdowns, and the strategy shows an explanation", 
     await expect(desc).toContainText(/layout/i);
 });
 
-test("embedder / reranker dropdowns lock once files exist (409 on change)", async ({
+test("embedder dropdowns lock once files exist (409 on change)", async ({
     page,
 }) => {
     await signUp(page);
@@ -131,20 +146,26 @@ test("embedder / reranker dropdowns lock once files exist (409 on change)", asyn
     ).toBeVisible({ timeout: 120_000 });
     await page.keyboard.press("Escape");
 
-    // Open settings: the embedder lock note is visible, and the model
-    // dropdowns are disabled.
+    // Open settings: the embedder lock note is visible, and the embedder
+    // dropdowns are disabled. The reranker only reorders results, so it
+    // stays editable.
     await page.getByTestId("open-settings").click();
     await expect(page.getByTestId("config-body")).toBeVisible();
     await expect(
         page.getByTestId("cfg-embedders-locked"),
     ).toBeVisible();
-    for (const id of ["cfg-text-emb", "cfg-image-emb", "cfg-reranker"]) {
+    for (const id of ["cfg-text-emb", "cfg-image-emb"]) {
         expect(
             await page.getByTestId(id).evaluate(
                 (el) => (el as HTMLSelectElement).disabled,
             ),
         ).toBe(true);
     }
+    expect(
+        await page.getByTestId("cfg-reranker").evaluate(
+            (el) => (el as HTMLSelectElement).disabled,
+        ),
+    ).toBe(false);
 
     // The ingestion strategy is still editable (it's a future-ingest setting),
     // but changing it does not trigger the embedder 409.

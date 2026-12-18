@@ -72,6 +72,9 @@ test("full journey: register, ingest, ask, cite, delete file, delete chat", asyn
     await expect(page.getByTestId("cited-chunk-text")).not.toBeEmpty();
     await page.getByTestId("cited-chunk-view-file").click();
     await expect(page.getByTestId("preview-dialog")).toBeVisible();
+    // The file actually loads (a broken download link shows preview-error).
+    await expect(page.getByTestId("preview-download")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("preview-error")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("preview-dialog")).toBeHidden();
 
@@ -184,6 +187,9 @@ test("table document journey: ingest, browse chunks, cite", async ({
     await expect(page.getByTestId("cited-chunk-text")).not.toBeEmpty();
     await page.getByTestId("cited-chunk-view-file").click();
     await expect(page.getByTestId("preview-dialog")).toBeVisible();
+    // The file actually loads (a broken download link shows preview-error).
+    await expect(page.getByTestId("preview-download")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("preview-error")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("preview-dialog")).toBeHidden();
 

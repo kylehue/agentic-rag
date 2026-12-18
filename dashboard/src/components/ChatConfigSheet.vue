@@ -38,11 +38,11 @@ const draft = computed<DraftConfig | null>(() => store.draft);
 // it; this keeps the inline handlers and v-models out of the `| null` type.
 const form = computed<DraftConfig>(() => store.draft as DraftConfig);
 
-// The embedder and reranker model names are locked once the chat has ingested
-// any files: the per-chat Chroma collection is homogeneous (all vectors are in
-// one model's space), and mixing models would corrupt retrieval. The UI
-// disables those dropdowns and shows a note explaining why.
-const embeddersLocked = computed(() => app.durableFileCount > 0);
+// The embedder models are locked once the chat has (or is ingesting) any
+// files: the per-chat Chroma collection is homogeneous (all vectors are in
+// one model's space), and mixing models would corrupt retrieval. The reranker
+// only reorders results, so it can change any time.
+const embeddersLocked = computed(() => app.totalFileCount > 0);
 
 // Dropdown option lists: always include the current value, even if it is not
 // in the curated set (so a model the user typed in is not lost on re-open).
@@ -189,7 +189,11 @@ async function onSave(): Promise<void> {
                                 type="password"
                                 data-testid="cfg-llm-key"
                                 :model-value="form.llm.api_key"
-                                placeholder="****"
+                                :placeholder="
+                                    store.original?.llm.api_key
+                                        ? '****'
+                                        : 'Using the server key'
+                                "
                                 @update:model-value="
                                     (v) =>
                                         (form.llm.api_key = (v as string))
@@ -197,6 +201,8 @@ async function onSave(): Promise<void> {
                             />
                             <p class="text-[11px] text-muted-foreground">
                                 Leave the masked value to keep the current key.
+                                Changing the base URL clears the key: enter one
+                                for the new endpoint.
                             </p>
                         </div>
                     </section>
@@ -317,11 +323,10 @@ async function onSave(): Promise<void> {
                             class="rounded-md border border-amber-400/40 bg-amber-400/10 p-2.5 text-[11px] leading-snug text-amber-700 dark:text-amber-300"
                             data-testid="cfg-embedders-locked"
                         >
-                            This chat already has ingested files, so the embedder
-                            and reranker models are locked. The vectors are all
-                            in one model's space; switching would corrupt
-                            retrieval. Delete the files (or this chat) to change
-                            them.
+                            This chat already has files, so the embedder models
+                            are locked. The vectors are all in one model's
+                            space; switching would corrupt retrieval. Delete the
+                            files (or this chat) to change them.
                         </p>
                         <div class="space-y-1.5">
                             <Label for="cfg-text-emb">
@@ -371,7 +376,6 @@ async function onSave(): Promise<void> {
                                 id="cfg-reranker"
                                 v-model="form.rerankerModel"
                                 data-testid="cfg-reranker"
-                                :disabled="embeddersLocked"
                                 class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
                             >
                                 <option
@@ -445,7 +449,11 @@ async function onSave(): Promise<void> {
                         >
                             <div class="flex items-end gap-2">
                                 <div class="flex-1 space-y-1">
+                                    <Label :for="`cfg-server-name-${index}`">
+                                        Name
+                                    </Label>
                                     <Input
+                                        :id="`cfg-server-name-${index}`"
                                         data-testid="cfg-server-name"
                                         :model-value="server.name"
                                         placeholder="name"
@@ -468,7 +476,9 @@ async function onSave(): Promise<void> {
                                     <Trash2 class="h-4 w-4" />
                                 </Button>
                             </div>
+                            <Label :for="`cfg-server-url-${index}`">URL</Label>
                             <Input
+                                :id="`cfg-server-url-${index}`"
                                 data-testid="cfg-server-url"
                                 :model-value="server.url"
                                 placeholder="https://.../sse"
@@ -481,6 +491,7 @@ async function onSave(): Promise<void> {
                             />
                             <select
                                 v-model="server.transport"
+                                :aria-label="`Transport for ${server.name || 'this server'}`"
                                 data-testid="cfg-server-transport"
                                 class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
@@ -493,11 +504,11 @@ async function onSave(): Promise<void> {
                                 </option>
                             </select>
                             <div class="space-y-1">
-                                <Label for="cfg-server-headers">
+                                <Label :for="`cfg-server-headers-${index}`">
                                     Headers (JSON)
                                 </Label>
                                 <textarea
-                                    id="cfg-server-headers"
+                                    :id="`cfg-server-headers-${index}`"
                                     v-model="server.headersJson"
                                     data-testid="cfg-server-headers"
                                     rows="2"
@@ -509,6 +520,15 @@ async function onSave(): Promise<void> {
                 </template>
             </div>
 
+            <ul
+                v-if="store.hasChanges && store.validationErrors.length > 0"
+                class="space-y-1 border-t px-4 pt-3 text-xs text-destructive"
+                data-testid="cfg-validation"
+            >
+                <li v-for="message in store.validationErrors" :key="message">
+                    {{ message }}
+                </li>
+            </ul>
             <div
                 class="flex items-center justify-end gap-2 border-t p-4"
             >
@@ -525,6 +545,7 @@ async function onSave(): Promise<void> {
                     size="sm"
                     :disabled="
                         !store.hasChanges ||
+                        store.validationErrors.length > 0 ||
                         store.loading ||
                         store.saving
                     "

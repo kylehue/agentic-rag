@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { FolderOpen, Settings2 } from "@lucide/vue";
-import { computed, onMounted, watch } from "vue";
+import { computed, onMounted } from "vue";
 import { useAppStore } from "@/store/app";
 import { useConfigStore } from "@/store/config";
 import IngestionConfigFields from "./IngestionConfigFields.vue";
@@ -23,23 +23,13 @@ const ingestRows = computed(() => Object.values(store.ingests));
 // the form bindings (the block only renders when `config.draft` is set).
 const form = computed(() => config.draft as NonNullable<typeof config.draft>);
 
-function ensureConfigForChat(): void {
-    // Refresh the ingestion config for the active chat when it changes. No
-    // minting: opening the sources panel must not create a chat as a side
-    // effect (it would race an upload that mints its own chat, leaving an
-    // orphan). The block simply reflects the current chat and is hidden when
-    // there is none (e.g. before the first upload).
-    config.ensureLoaded(false);
-}
-
-onMounted(ensureConfigForChat);
-watch(
-    () => store.activeChatId,
-    ensureConfigForChat,
-);
+// The block reflects the active chat's config (the config store follows the
+// active chat) and is hidden when there is none, e.g. before the first
+// upload. Opening the panel never creates a chat.
+onMounted(() => config.ensureLoaded());
 
 async function onIngestSave(): Promise<void> {
-    await config.save();
+    await config.saveIngestion();
 }
 </script>
 
@@ -67,7 +57,7 @@ async function onIngestSave(): Promise<void> {
                     </h3>
                 </div>
                 <Skeleton v-if="config.loading" class="h-20 w-full" />
-                <template v-else-if="config.draft">
+                <template v-else-if="config.draft && store.activeChatId">
                     <IngestionConfigFields
                         :strategy="form.textPartitionStrategy"
                         :use-api="form.unstructuredUseApi"
@@ -85,7 +75,7 @@ async function onIngestSave(): Promise<void> {
                         <Button
                             size="sm"
                             data-testid="cfg-ingest-save"
-                            :disabled="!config.hasChanges || config.saving"
+                            :disabled="!config.hasIngestionChanges || config.saving"
                             @click="onIngestSave"
                         >
                             {{ config.saving ? "Saving…" : "Save" }}
@@ -107,7 +97,8 @@ async function onIngestSave(): Promise<void> {
                 </h3>
                 <IngestRow
                     v-for="row in ingestRows"
-                    :key="row.filename"
+                    :key="row.jobId"
+                    @dismiss="store.dismissIngest(row.jobId)"
                     :row="row"
                 />
             </section>

@@ -28,14 +28,10 @@ export const TEXT_EMBEDDER_MODELS: string[] = [
     "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
 ];
 
-// CLIP / vision models the image embedder (ImageEmbedding) can load.
-export const IMAGE_EMBEDDER_MODELS: string[] = [
-    "Qdrant/clip-ViT-B-32-vision",
-    "Qdrant/Unicom-ViT-B-32",
-    "Qdrant/Unicom-ViT-B-16",
-    "jinaai/jina-clip-v1",
-    "Qdrant/resnet50-onnx",
-];
+// Image models the pipeline accepts: CLIP vision models whose text encoder
+// the server pairs with them, so text questions can find images. (fastembed
+// has other image models, but no text side for them.)
+export const IMAGE_EMBEDDER_MODELS: string[] = ["Qdrant/clip-ViT-B-32-vision"];
 
 // Cross-encoder reranker models (TextCrossEncoder).
 export const RERANKER_MODELS: string[] = [

@@ -15,6 +15,11 @@ class IngestionFile:
 
     ``source_id`` is this file's own id, generated automatically when the
     file is created.
+
+    ``metadata`` is stamped on every chunk produced from this file and from
+    the files it emits in turn (a chunk's own keys win). It is how an
+    emitting plugin passes facts about the emitted content, such as the page
+    a figure was found on.
     """
 
     filename: str
@@ -22,6 +27,7 @@ class IngestionFile:
     file_bytes: bytes
     description: str | None = None
     source_id: str = field(default_factory=lambda: str(uuid4()))
+    metadata: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

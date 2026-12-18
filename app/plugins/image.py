@@ -1,4 +1,5 @@
 import logging
+import mimetypes
 from pathlib import Path
 
 from app.llm.base import ChatMessage, LLMProvider
@@ -11,18 +12,25 @@ from app.plugin.runtime import IngestionRuntime
 logger = logging.getLogger(__name__)
 
 
+def image_mime_type(file: IngestionFile) -> str:
+    """The image's type: the declared one when it is an image type, else
+    the one its extension implies (browsers often send octet-stream)."""
+    if file.content_type.startswith("image/"):
+        return file.content_type
+    return mimetypes.guess_type(file.filename)[0] or "image/png"
+
+
 class ImagePlugin(Plugin):
     """Indexes images: one image chunk (embedded as an image) plus a
     description text chunk.
 
     It handles both standalone image uploads and images emitted by other
     plugins (the text plugin's extracted figures). When `use_llm_description`
-    is set (the default), every image gets an LLM description using the
-    user-provided source description as additional context; otherwise only
-    the source description is used. The plugin uses its own LLM when one is
-    provided (the intended wiring is a separate cheap vision model) and falls
-    back to the pipeline LLM otherwise. A description that fails degrades to
-    the source description, so a flaky model never blocks ingestion.
+    is set, every image gets an LLM description using the user-provided
+    source description as additional context; otherwise only the source
+    description is used. The plugin uses the `llm` it is given, or the
+    pipeline LLM. A description that fails degrades to the source
+    description, so a flaky model never blocks ingestion.
     """
 
     SUPPORTED_EXTENSIONS = frozenset(
@@ -59,7 +67,7 @@ class ImagePlugin(Plugin):
     ) -> list[IngestedChunk]:
         # The registry only calls this for files the plugin accepts.
         file = context.file
-        image = ImageContent(data=file.file_bytes, mime_type=file.content_type)
+        image = ImageContent(data=file.file_bytes, mime_type=image_mime_type(file))
         # Both chunks share this key (the image's source id), so retrieval
         # dedups them into a single result slot.
         key = file.source_id
@@ -100,7 +108,7 @@ class ImagePlugin(Plugin):
         # The LLM description of the image, with the source description (if
         # any) as additional context. Falls back to the source when the model
         # returns nothing.
-        image = ImageContent(data=file.file_bytes, mime_type=file.content_type)
+        image = ImageContent(data=file.file_bytes, mime_type=image_mime_type(file))
         content: list[ContentPart] = [image]
         if source:
             content.append(f"Additional context about this image: {source}")

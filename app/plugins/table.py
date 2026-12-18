@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass
 from io import BytesIO
 import json
@@ -16,6 +17,8 @@ from app.plugin.context import IngestionContext
 from app.plugin.runtime import IngestionRuntime
 from app.utils.string import render_template
 from app.utils.tabular import read_csv_bytes
+
+logger = logging.getLogger(__name__)
 
 MAX_WORKBOOK_CONTEXT_CHARS = 30_000
 MAX_TABLE_CONTEXT_CHARS = 10_000
@@ -201,6 +204,9 @@ class TablePlugin(Plugin):
             )
 
         except Exception:
+            # The tables are still indexed with their sample data, so a flaky
+            # model doesn't fail the ingest; it should still be visible.
+            logger.warning("Workbook analysis failed; indexing without descriptions", exc_info=True)
             return "", [self._empty_analysis() for _ in range(table_count)]
 
     @staticmethod

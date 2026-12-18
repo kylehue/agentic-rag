@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import logging
 import time
 from dataclasses import dataclass
 from io import BytesIO
@@ -36,6 +37,9 @@ from app.models.chunk import IngestedTextChunk
 from app.plugin.base import Plugin
 from app.plugin.context import IngestionContext
 from app.plugin.runtime import IngestionRuntime
+from app.utils.files import extension_for_type
+
+logger = logging.getLogger(__name__)
 
 # How much surrounding document text (in characters) is captured above and
 # below each embedded table or image.
@@ -49,8 +53,9 @@ TRANSPARENT_ELEMENT_TYPES = (PageBreak, PageNumber, Header, Footer)
 # unstructured-client>=0.46.2 to resolve correctly.
 UNSTRUCTURED_API_URL = "https://platform.unstructuredapp.io/api/v1"
 
-# How often to poll a running API job for its status.
+# How often to poll a running API job for its status, and when to give up.
 API_JOB_POLL_INTERVAL_SECONDS = 10
+API_JOB_TIMEOUT_SECONDS = 30 * 60
 
 # The Unstructured partitioning strategies, shared by the local and API
 # backends.
@@ -133,6 +138,20 @@ class TextPlugin(Plugin):
             context,
         )
 
+        if self._needs_ocr(context, elements):
+            # A scanned PDF has no text layer, so "fast" finds nothing.
+            await runtime.report_state("ocr_fallback")
+            try:
+                elements = await asyncio.to_thread(
+                    self._partition, context, "ocr_only"
+                )
+            except Exception:
+                logger.warning(
+                    "OCR fallback failed for '%s'; is tesseract installed?",
+                    context.file.filename,
+                    exc_info=True,
+                )
+
         text_elements, image_positions, runs = _walk_stream(
             elements,
             ignore_images=self._ignore_images,
@@ -209,11 +228,21 @@ class TextPlugin(Plugin):
                     content_type="text/csv",
                     file_bytes=csv_bytes,
                     description=description,
+                    metadata=_page_metadata(table.page),
                 )
 
         return chunks
 
-    def _partition(self, context: IngestionContext) -> list[Element]:
+    def _needs_ocr(self, context: IngestionContext, elements: Sequence[Element]) -> bool:
+        return (
+            self._strategy == "fast"
+            and Path(context.file.filename).suffix.lower() == ".pdf"
+            and not any((element.text or "").strip() for element in elements)
+        )
+
+    def _partition(
+        self, context: IngestionContext, strategy: PartitionStrategy | None = None
+    ) -> list[Element]:
         # ``infer_table_structure`` stays on even when the tables are
         # ignored: it is what keeps the table text in the chunks readable.
         if self._ignore_images:
@@ -232,7 +261,7 @@ class TextPlugin(Plugin):
             extract_images_in_pdf=extract_images_in_pdf,
             extract_image_block_types=extract_image_block_types,
             extract_image_block_to_payload=extract_image_block_to_payload,
-            strategy=self._strategy,
+            strategy=strategy or self._strategy,
         )
 
     def _partition_with(
@@ -354,7 +383,13 @@ def _partition_via_api(
         raise RuntimeError("Unstructured API job creation returned no job information.")
     job_id = job_info.id
 
+    deadline = time.monotonic() + API_JOB_TIMEOUT_SECONDS
     while True:
+        if time.monotonic() > deadline:
+            raise RuntimeError(
+                f"Unstructured API job {job_id} did not finish within "
+                f"{API_JOB_TIMEOUT_SECONDS // 60} minutes."
+            )
         job_info = client.jobs.get_job(request={"job_id": job_id}).job_information
         if job_info is None:
             raise RuntimeError(
@@ -831,10 +866,14 @@ async def _emit_image_files(
         if not isinstance(encoded, str) or not encoded:
             continue
 
+        mime_type = getattr(element.metadata, "image_mime_type", None) or "image/jpeg"
+        extension = extension_for_type(mime_type)
+        if extension is None:
+            logger.warning("Skipping a figure with unknown type %r", mime_type)
+            continue
         index += 1
         raw_bytes = base64.b64decode(encoded)
-        mime_type = getattr(element.metadata, "image_mime_type", None) or "image/jpeg"
-        filename = f"figure_{index}{_extension_for_mime(mime_type)}"
+        filename = f"figure_{index}{extension}"
 
         description = _image_description(
             index,
@@ -848,6 +887,7 @@ async def _emit_image_files(
             content_type=mime_type,
             file_bytes=raw_bytes,
             description=description,
+            metadata=_page_metadata(element.metadata.page_number),
         )
 
 
@@ -875,11 +915,5 @@ def _image_description(
     return "\n".join(parts)
 
 
-def _extension_for_mime(mime_type: str) -> str:
-    return {
-        "image/jpeg": ".jpg",
-        "image/png": ".png",
-        "image/gif": ".gif",
-        "image/webp": ".webp",
-        "image/bmp": ".bmp",
-    }.get(mime_type, ".bin")
+def _page_metadata(page: int | None) -> dict:
+    return {"source_page_number": page} if page is not None else {}

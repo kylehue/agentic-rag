@@ -249,15 +249,12 @@ class LocalSqlStorage(SqlStorage):
                     )
                 )
 
-    async def upsert(
+    async def _upsert_statement(
         self,
         table_name: str,
         rows: Sequence[dict[str, Any]],
-        conflict_columns: Sequence[str] = (),
-    ) -> None:
-        if not rows:
-            return
-
+        conflict_columns: Sequence[str],
+    ):
         table = await self._load_table(table_name)
 
         table_columns = {column.name for column in table.columns}
@@ -290,10 +287,33 @@ class LocalSqlStorage(SqlStorage):
                 statement = statement.on_conflict_do_nothing(
                     index_elements=list(conflict_columns),
                 )
+        return statement
 
+    async def upsert(
+        self,
+        table_name: str,
+        rows: Sequence[dict[str, Any]],
+        conflict_columns: Sequence[str] = (),
+    ) -> None:
+        if not rows:
+            return
+        await self.upsert_batches([(table_name, rows, conflict_columns)])
+
+    async def upsert_batches(
+        self,
+        batches: Sequence[tuple[str, Sequence[dict[str, Any]], Sequence[str]]],
+    ) -> None:
+        statements = [
+            await self._upsert_statement(table_name, rows, conflict_columns)
+            for table_name, rows, conflict_columns in batches
+            if rows
+        ]
+        if not statements:
+            return
         async with self._session_factory() as session:
             async with session.begin():
-                await session.execute(statement)
+                for statement in statements:
+                    await session.execute(statement)
 
     async def get(
         self,

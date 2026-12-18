@@ -32,6 +32,16 @@ class SqlStorage(ABC):
     ) -> None:
         """Insert (or update) rows to a database table."""
 
+    async def upsert_batches(
+        self,
+        batches: Sequence[tuple[str, Sequence[dict[str, Any]], Sequence[str]]],
+    ) -> None:
+        """Upsert several (table, rows, conflict_columns) batches. Backends
+        that support it do this in one transaction (all or nothing); this
+        default runs them one after another."""
+        for table_name, rows, conflict_columns in batches:
+            await self.upsert(table_name, rows, conflict_columns)
+
     @abstractmethod
     async def get(
         self,

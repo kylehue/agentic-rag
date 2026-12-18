@@ -637,3 +637,40 @@ def test_rejects_files_it_does_not_accept():
 
     assert asyncio.run(flow()) == []
     assert parts.runtime.pop_emitted_files() == []
+
+
+def test_a_textless_pdf_is_retried_with_ocr():
+    context = make_context(filename="scan.pdf")
+    registry = PluginRegistry()
+    registry.register(TextPlugin())
+    parts = build_runtime(context, registry=registry)
+
+    async def flow():
+        with patch.object(text_module, "partition") as mock_partition:
+            mock_partition.side_effect = [[], [make_text_element("Scanned words.", page_number=1)]]
+            chunks = await registry.ingestion_process(context, parts.runtime)
+        return chunks, [call.kwargs["strategy"] for call in mock_partition.call_args_list]
+
+    chunks, strategies = asyncio.run(flow())
+    assert strategies == ["fast", "ocr_only"]
+    assert "Scanned words." in " ".join(chunk.text for chunk in chunks)
+
+
+def test_emitted_figures_carry_their_page():
+    context = make_context(filename="report.pdf")
+    registry = PluginRegistry()
+    registry.register(TextPlugin())
+    parts = build_runtime(context, registry=registry)
+    elements = [
+        make_text_element("Intro.", page_number=1),
+        make_image_element(b"img", page_number=4),
+    ]
+
+    async def flow():
+        with patch.object(text_module, "partition") as mock_partition:
+            mock_partition.return_value = elements
+            await registry.ingestion_process(context, parts.runtime)
+        return parts.runtime.pop_emitted_files()
+
+    [figure] = asyncio.run(flow())
+    assert figure.metadata == {"source_page_number": 4}

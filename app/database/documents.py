@@ -37,3 +37,9 @@ class Document(Base):
         nullable=True,
         doc="The chat this file was ingested into. Null for data predating chats.",
     )
+    origin_source_id = Column(
+        String,
+        nullable=True,
+        index=True,
+        doc="The source id of the uploaded file this one descends from (its own id for an upload). Null for data stored before this column existed.",
+    )

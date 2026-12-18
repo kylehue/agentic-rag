@@ -4,6 +4,7 @@ from app.api.auth import require_user
 from app.api_schemas.config import (
     ChatConfigResponse,
     PipelineConfigUpdate,
+    for_display,
 )
 from app.core.profiles import ProfileRegistry
 from app.dependencies import get_backbone, get_registry
@@ -32,7 +33,9 @@ async def get_chat_config(
     if owner != user:
         raise ChatForbiddenError(chat_id)
     config = await registry.get_config(chat_id)
-    return ChatConfigResponse(chat_id=chat_id, config=config.masked())
+    return ChatConfigResponse(
+        chat_id=chat_id, config=for_display(config, backbone.settings)
+    )
 
 
 @router.put("/{chat_id}/config", response_model=ChatConfigResponse, status_code=200)
@@ -58,4 +61,6 @@ async def update_chat_config(
         raise ChatForbiddenError(chat_id)
 
     profile = await registry.apply(chat_id, update)
-    return ChatConfigResponse(chat_id=chat_id, config=profile.config.masked())
+    return ChatConfigResponse(
+        chat_id=chat_id, config=for_display(profile.config, backbone.settings)
+    )

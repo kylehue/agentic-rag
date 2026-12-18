@@ -33,12 +33,14 @@ class LlmConfig(BaseModel):
     A "gemini" or any other model is just a different `base_url` + `model` +
     `api_key` here; the OpenAI provider talks to every OpenAI-compatible
     server.
+
+    Empty fields mean "the server default" (OPENAI_MODEL, OPENAI_BASE_URL,
+    OPENAI_API_KEY), so a chat that never changed its LLM follows the
+    server's settings when they change. See `effective_llm`.
     """
 
-    model: str
-    base_url: str
-    # Empty means "the server's key", which is only used while `base_url` is
-    # the server's default endpoint (see `effective_llm_api_key`).
+    model: str = ""
+    base_url: str = ""
     api_key: str = ""
 
 
@@ -109,12 +111,11 @@ class PipelineConfig(BaseModel):
     def default(cls, settings: Settings) -> "PipelineConfig":
         """The server-default config a brand-new chat starts from."""
         return cls(
-            # Server secrets are never copied into a chat's config; they are
-            # resolved when the profile is built (see `effective_llm_api_key`).
-            llm=LlmConfig(
-                model=settings.OPENAI_MODEL,
-                base_url=settings.OPENAI_BASE_URL,
-            ),
+            # The LLM is left at the server defaults (empty fields), resolved
+            # when the profile is built (see `effective_llm`): server secrets
+            # are never copied into a chat's config, and the chat follows
+            # the server's LLM settings when they change.
+            llm=LlmConfig(),
             mcp_servers=[
                 McpServerConfig(
                     name=server.name,
@@ -147,12 +148,21 @@ class PipelineConfig(BaseModel):
         return clone
 
     def without_server_secrets(self, settings: Settings) -> "PipelineConfig":
-        """A copy with any server key replaced by the "use the server's key"
-        marker. Configs persisted before that marker existed stored the real
-        server keys, which must not follow the chat to another endpoint."""
+        """A copy with server values replaced by the "server default" marker
+        (empty). Configs persisted by older versions stored the real server
+        key, endpoint and model: the key must not follow the chat to another
+        endpoint, and a chat on the server's endpoint should keep following
+        it when the server's settings change."""
         clone = self.model_copy(deep=True)
         if settings.OPENAI_API_KEY and clone.llm.api_key == settings.OPENAI_API_KEY:
+            # The chat was using the server's key, so it was on the server's
+            # endpoint when it was saved.
             clone.llm.api_key = ""
+            clone.llm.base_url = ""
+        if clone.llm.base_url and _same_url(clone.llm.base_url, settings.OPENAI_BASE_URL):
+            clone.llm.base_url = ""
+        if clone.llm.model == settings.OPENAI_MODEL:
+            clone.llm.model = ""
         if (
             settings.UNSTRUCTURED_API_KEY
             and clone.unstructured_api_key == settings.UNSTRUCTURED_API_KEY
@@ -161,18 +171,39 @@ class PipelineConfig(BaseModel):
         return clone
 
 
-def effective_llm_api_key(config: PipelineConfig, settings: Settings) -> str:
-    """The key to call the chat's LLM with.
+def effective_llm(config: PipelineConfig, settings: Settings) -> LlmConfig:
+    """The model, endpoint and key to call the chat's LLM with.
 
-    A chat's own key always wins. Without one, the server's key is used only
-    while the chat still talks to the server's default endpoint, so pointing a
-    chat at another URL can never send the server's key there.
+    Empty fields fall back to the server's settings. A chat's own key always
+    wins; without one, the server's key is used only while the chat talks to
+    the server's endpoint, so pointing a chat at another URL can never send
+    the server's key there.
     """
+    base_url = config.llm.base_url or settings.OPENAI_BASE_URL
     if config.llm.api_key:
-        return config.llm.api_key
-    if _same_url(config.llm.base_url, settings.OPENAI_BASE_URL):
-        return settings.OPENAI_API_KEY
-    return ""
+        api_key = config.llm.api_key
+    elif _same_url(base_url, settings.OPENAI_BASE_URL):
+        api_key = settings.OPENAI_API_KEY
+    else:
+        api_key = ""
+    return LlmConfig(
+        model=config.llm.model or settings.OPENAI_MODEL,
+        base_url=base_url,
+        api_key=api_key,
+    )
+
+
+def effective_llm_api_key(config: PipelineConfig, settings: Settings) -> str:
+    return effective_llm(config, settings).api_key
+
+
+def for_display(config: PipelineConfig, settings: Settings) -> PipelineConfig:
+    """The masked config with server defaults filled in, for API responses
+    (a client should see which model and endpoint the chat uses)."""
+    shown = config.masked()
+    shown.llm.model = shown.llm.model or settings.OPENAI_MODEL
+    shown.llm.base_url = shown.llm.base_url or settings.OPENAI_BASE_URL
+    return shown
 
 
 def effective_unstructured_api_key(config: PipelineConfig, settings: Settings) -> str:
@@ -221,8 +252,9 @@ class PipelineConfigUpdate(BaseModel):
             new_key = self.llm.api_key if self.llm.api_key != MASK else None
             if self.llm.model is not None:
                 clone.llm.model = self.llm.model
-            if self.llm.base_url is not None and not _same_url(
-                self.llm.base_url, clone.llm.base_url
+            if self.llm.base_url is not None and (
+                not clone.llm.base_url
+                or not _same_url(self.llm.base_url, clone.llm.base_url)
             ):
                 clone.llm.base_url = self.llm.base_url
                 # A key belongs to the endpoint it was given for. Moving the

@@ -38,7 +38,7 @@ from app.agent_tools import RAG_TOOLSET
 from app.api_schemas.config import (
     PipelineConfig,
     collection_name,
-    effective_llm_api_key,
+    effective_llm,
     effective_unstructured_api_key,
 )
 from app.core.config import Settings, settings as default_settings
@@ -360,10 +360,11 @@ def build_profile(config: PipelineConfig, backbone: Backbone, chat_id: str) -> P
         client=backbone.chroma_client,
     )
 
+    llm_settings = effective_llm(config, backbone.settings)
     llm = OpenAIProvider(
-        api_key=effective_llm_api_key(config, backbone.settings),
-        model=config.llm.model,
-        base_url=config.llm.base_url,
+        api_key=llm_settings.api_key,
+        model=llm_settings.model,
+        base_url=llm_settings.base_url,
     )
     text_embedder = backbone.get_text_embedder(
         config.text_embedder_model, config.embedding_batch_size

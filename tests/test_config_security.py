@@ -7,6 +7,8 @@ from pydantic import ValidationError
 
 from app.api_schemas.config import (
     MASK,
+    effective_llm,
+    for_display,
     McpServerConfig,
     McpServerConfigUpdate,
     PipelineConfig,
@@ -39,6 +41,34 @@ def test_default_config_does_not_store_server_keys():
     assert config.llm.api_key == ""
     assert config.unstructured_api_key == ""
     assert SERVER_KEY not in config.model_dump_json()
+
+
+def test_default_chats_follow_the_server_llm_settings():
+    config = PipelineConfig.default(settings())
+    assert config.llm.model == "" and config.llm.base_url == ""
+
+    # The operator moves the server to another endpoint and model: chats on
+    # the defaults follow, with the server's key.
+    moved = settings(OPENAI_BASE_URL="https://other-llm.example/v1", OPENAI_MODEL="m2")
+    llm = effective_llm(config, moved)
+    assert (llm.base_url, llm.model, llm.api_key) == (
+        "https://other-llm.example/v1",
+        "m2",
+        SERVER_KEY,
+    )
+    # Responses show the effective endpoint and model, never the key.
+    shown = for_display(config, moved).llm
+    assert (shown.base_url, shown.model, shown.api_key) == ("https://other-llm.example/v1", "m2", "")
+
+
+def test_legacy_configs_move_to_the_server_defaults():
+    s = settings(OPENAI_MODEL="gpt-x")
+    legacy = PipelineConfig.default(s).model_copy(deep=True)
+    legacy.llm.api_key = SERVER_KEY
+    legacy.llm.base_url = "https://old-default.example/v1"
+    legacy.llm.model = "gpt-x"
+    cleaned = legacy.without_server_secrets(s).llm
+    assert (cleaned.api_key, cleaned.base_url, cleaned.model) == ("", "", "")
 
 
 def test_server_key_is_used_only_on_the_server_endpoint():

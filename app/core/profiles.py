@@ -313,7 +313,7 @@ class ProfileRegistry:
         new_urls = [
             url
             for url in (proposed.llm.base_url, *(s.url for s in proposed.mcp_servers))
-            if url not in known
+            if url and url not in known
         ]
         allow_private = self._backbone.settings.ALLOW_PRIVATE_NETWORK_URLS
         for url in new_urls:

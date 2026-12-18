@@ -8,21 +8,27 @@ services:
             - ./.models:/app/.models
         env_file:
             - .env
+        environment:
+            # Served over HTTPS by Caddy, on the same origin as the dashboard.
+            SESSION_COOKIE_SECURE: "true"
+            CORS_ORIGINS: "https://${CADDY_HOST:-localhost}"
         restart: unless-stopped
 
-    caddy:
-        image: caddy:2
+    web:
+        build:
+            context: .
+            dockerfile: dashboard/Dockerfile
         ports:
             - "80:80"
             - "443:443"
         volumes:
-            - ./Caddyfile:/etc/caddy/Caddyfile:ro
             - caddy_data:/data
             - caddy_config:/config
+        # Caddy only needs the host name, not the API keys in .env.
+        environment:
+            CADDY_HOST: ${CADDY_HOST:-localhost}
         depends_on:
             - api
-        env_file:
-            - .env
         restart: unless-stopped
 
 volumes:

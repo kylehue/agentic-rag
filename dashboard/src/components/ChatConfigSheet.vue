@@ -1,9 +1,5 @@
 <script setup lang="ts">
-import {
-    Plus,
-    Settings,
-    Trash2,
-} from "@lucide/vue";
+import { Plus, Settings, Trash2 } from "@lucide/vue";
 import { computed } from "vue";
 import { useAppStore } from "@/store/app";
 import { useConfigStore } from "@/store/config";
@@ -107,9 +103,7 @@ async function onSave(): Promise<void> {
             side="right"
             class="w-[440px] max-w-[92vw] data-[side=right]:inset-x-auto"
         >
-            <SheetHeader
-                class="flex items-center gap-2 border-b p-4"
-            >
+            <SheetHeader class="flex items-center gap-2 border-b p-4">
                 <Settings class="h-4 w-4" />
                 <SheetTitle class="text-base">Settings</SheetTitle>
                 <SheetDescription class="sr-only">
@@ -178,7 +172,9 @@ async function onSave(): Promise<void> {
                                 placeholder="https://.../v1"
                                 @update:model-value="
                                     (v) =>
-                                        (form.llm.base_url = (v as string).trim())
+                                        (form.llm.base_url = (
+                                            v as string
+                                        ).trim())
                                 "
                             />
                         </div>
@@ -195,8 +191,7 @@ async function onSave(): Promise<void> {
                                         : 'Using the server key'
                                 "
                                 @update:model-value="
-                                    (v) =>
-                                        (form.llm.api_key = (v as string))
+                                    (v) => (form.llm.api_key = v as string)
                                 "
                             />
                             <p class="text-[11px] text-muted-foreground">
@@ -215,7 +210,9 @@ async function onSave(): Promise<void> {
                             Retrieval
                         </h3>
                         <div class="space-y-1.5">
-                            <Label for="cfg-topk">Top K (returned chunks)</Label>
+                            <Label for="cfg-topk"
+                                >Top K (returned chunks)</Label
+                            >
                             <Input
                                 id="cfg-topk"
                                 type="number"
@@ -223,11 +220,7 @@ async function onSave(): Promise<void> {
                                 data-testid="cfg-topk"
                                 :model-value="numValue(form.retrievalTopK)"
                                 @update:model-value="
-                                    (v) =>
-                                        setNum(
-                                            'retrievalTopK',
-                                            v as string,
-                                        )
+                                    (v) => setNum('retrievalTopK', v as string)
                                 "
                             />
                         </div>
@@ -241,10 +234,7 @@ async function onSave(): Promise<void> {
                                 :model-value="numValue(form.candidatePoolSize)"
                                 @update:model-value="
                                     (v) =>
-                                        setNum(
-                                            'candidatePoolSize',
-                                            v as string,
-                                        )
+                                        setNum('candidatePoolSize', v as string)
                                 "
                             />
                         </div>
@@ -262,16 +252,13 @@ async function onSave(): Promise<void> {
                             :use-api="form.unstructuredUseApi"
                             :api-key="form.unstructuredApiKey"
                             @update:strategy="
-                                (v) =>
-                                    (form.textPartitionStrategy = v)
+                                (v) => (form.textPartitionStrategy = v)
                             "
                             @update:use-api="
-                                (v) =>
-                                    (form.unstructuredUseApi = v)
+                                (v) => (form.unstructuredUseApi = v)
                             "
                             @update:api-key="
-                                (v) =>
-                                    (form.unstructuredApiKey = v)
+                                (v) => (form.unstructuredApiKey = v)
                             "
                         />
                     </section>
@@ -293,7 +280,10 @@ async function onSave(): Promise<void> {
                                 :model-value="numValue(form.agentMaxToolRounds)"
                                 @update:model-value="
                                     (v) =>
-                                        setNum('agentMaxToolRounds', v as string)
+                                        setNum(
+                                            'agentMaxToolRounds',
+                                            v as string,
+                                        )
                                 "
                             />
                         </div>
@@ -369,9 +359,7 @@ async function onSave(): Promise<void> {
                             </select>
                         </div>
                         <div class="space-y-1.5">
-                            <Label for="cfg-reranker">
-                                Reranker model
-                            </Label>
+                            <Label for="cfg-reranker"> Reranker model </Label>
                             <select
                                 id="cfg-reranker"
                                 v-model="form.rerankerModel"
@@ -394,9 +382,7 @@ async function onSave(): Promise<void> {
                                 type="number"
                                 min="1"
                                 data-testid="cfg-batch"
-                                :model-value="
-                                    numValue(form.embeddingBatchSize)
-                                "
+                                :model-value="numValue(form.embeddingBatchSize)"
                                 @update:model-value="
                                     (v) =>
                                         setNum(
@@ -416,9 +402,7 @@ async function onSave(): Promise<void> {
 
                     <!-- MCP servers -->
                     <section class="space-y-3">
-                        <div
-                            class="flex items-center justify-between"
-                        >
+                        <div class="flex items-center justify-between">
                             <h3
                                 class="text-xs font-medium text-muted-foreground"
                             >
@@ -529,9 +513,7 @@ async function onSave(): Promise<void> {
                     {{ message }}
                 </li>
             </ul>
-            <div
-                class="flex items-center justify-end gap-2 border-t p-4"
-            >
+            <div class="flex items-center justify-end gap-2 border-t p-4">
                 <Button
                     variant="outline"
                     size="sm"

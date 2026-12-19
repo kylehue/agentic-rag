@@ -6,7 +6,14 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default defineConfig(
-    { ignores: ["dist/", "test-results/", "playwright-report/", "example_docs/"] },
+    {
+        ignores: [
+            "dist/",
+            "test-results/",
+            "playwright-report/",
+            "example_docs/",
+        ],
+    },
     js.configs.recommended,
     tseslint.configs.recommended,
     pluginVue.configs["flat/recommended"],
@@ -22,7 +29,11 @@ export default defineConfig(
             "vue/multi-word-component-names": "off",
             "@typescript-eslint/no-unused-vars": [
                 "error",
-                { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_" },
+                {
+                    argsIgnorePattern: "^_",
+                    varsIgnorePattern: "^_",
+                    caughtErrorsIgnorePattern: "^_",
+                },
             ],
         },
     },

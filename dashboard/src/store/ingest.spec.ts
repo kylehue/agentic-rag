@@ -53,8 +53,20 @@ describe("ingest", () => {
         vi.mocked(api.ingestJobs).mockResolvedValue({
             chat_id: "c1",
             jobs: [
-                { job_id: "j1", status: "queued", file: "a.txt", created_at: 1, events: [] },
-                { job_id: "j2", status: "queued", file: "b.txt", created_at: 1, events: [] },
+                {
+                    job_id: "j1",
+                    status: "queued",
+                    file: "a.txt",
+                    created_at: 1,
+                    events: [],
+                },
+                {
+                    job_id: "j2",
+                    status: "queued",
+                    file: "b.txt",
+                    created_at: 1,
+                    events: [],
+                },
             ],
         });
         vi.mocked(api.uploadFiles).mockResolvedValue({
@@ -152,9 +164,7 @@ describe("ingest", () => {
 
         await store.upload([new File(["x"], "a.txt")]);
 
-        await vi.waitFor(() =>
-            expect(rowFor("a.txt")?.status).toBe("error"),
-        );
+        await vi.waitFor(() => expect(rowFor("a.txt")?.status).toBe("error"));
         expect(rowFor("a.txt")?.error).toBe("Invalid document.");
     });
 
@@ -221,9 +231,7 @@ describe("ingest", () => {
 
         await store.upload([new File(["x"], "doc.pdf")]);
 
-        await vi.waitFor(() =>
-            expect(rowFor("doc.pdf")).toBeUndefined(),
-        );
+        await vi.waitFor(() => expect(rowFor("doc.pdf")).toBeUndefined());
         // The sub-file never gets its own (permanently unsettled) row.
         expect(rowFor("doc_table_1.csv")).toBeUndefined();
         expect(rowFiles()).toEqual([]);
@@ -457,7 +465,10 @@ describe("ingest rows for jobs the server lost", () => {
             jobs: [{ job_id: "gone", status: "queued", file: "a.txt" }],
         });
         vi.mocked(api.ingestStream).mockImplementation(() => framesOf([]));
-        vi.mocked(api.ingestJobs).mockResolvedValue({ chat_id: "c1", jobs: [] });
+        vi.mocked(api.ingestJobs).mockResolvedValue({
+            chat_id: "c1",
+            jobs: [],
+        });
         vi.mocked(api.listChats).mockResolvedValue([
             { chat_id: "c1", created_at: 1, sources: [] },
         ]);
@@ -485,19 +496,33 @@ describe("upload placeholders", () => {
 
     it("shows a row per file while the upload is in flight", async () => {
         const store = current!;
-        let respond!: (value: Awaited<ReturnType<typeof api.uploadFiles>>) => void;
+        let respond!: (
+            value: Awaited<ReturnType<typeof api.uploadFiles>>,
+        ) => void;
         vi.mocked(api.uploadFiles).mockImplementation(
             () => new Promise((resolve) => (respond = resolve)),
         );
-        vi.mocked(api.ingestStream).mockImplementation(() => framesOf([["done", { file: "a.txt" }]]));
+        vi.mocked(api.ingestStream).mockImplementation(() =>
+            framesOf([["done", { file: "a.txt" }]]),
+        );
 
-        const pending = store.upload([new File(["x"], "a.txt"), new File(["y"], "b.txt")]);
+        const pending = store.upload([
+            new File(["x"], "a.txt"),
+            new File(["y"], "b.txt"),
+        ]);
         expect(rowFiles().sort()).toEqual(["a.txt", "b.txt"]);
         expect(rowFor("a.txt")?.stage).toBe("uploading");
 
-        respond({ chat_id: "c1", jobs: [{ job_id: "j1", status: "queued", file: "a.txt" }] });
+        respond({
+            chat_id: "c1",
+            jobs: [{ job_id: "j1", status: "queued", file: "a.txt" }],
+        });
         await pending;
-        expect(Object.keys(store.ingests).every((key) => !key.startsWith("upload-"))).toBe(true);
+        expect(
+            Object.keys(store.ingests).every(
+                (key) => !key.startsWith("upload-"),
+            ),
+        ).toBe(true);
     });
 
     it("drops the placeholders when the upload fails", async () => {
@@ -527,7 +552,14 @@ describe("sidebar counts after an ingest", () => {
         );
         vi.mocked(api.listFiles).mockResolvedValue({
             chat_id: "c1",
-            files: [{ source_id: "s1", filename: "a.txt", content_type: "text/plain", chat_id: "c1" }],
+            files: [
+                {
+                    source_id: "s1",
+                    filename: "a.txt",
+                    content_type: "text/plain",
+                    chat_id: "c1",
+                },
+            ],
         });
 
         await store.upload([new File(["x"], "a.txt")]);

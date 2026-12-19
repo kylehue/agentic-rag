@@ -671,7 +671,10 @@ export const useAppStore = defineStore("app", () => {
     }
 
     // Returns null on success, or the error detail.
-    async function renameChat(chatId: string, title: string): Promise<string | null> {
+    async function renameChat(
+        chatId: string,
+        title: string,
+    ): Promise<string | null> {
         try {
             const renamed = await api.renameChat(chatId, title);
             const chat = chats.value.find((c) => c.chat_id === chatId);
@@ -858,14 +861,18 @@ export const useAppStore = defineStore("app", () => {
                         const data = frame.data as IngestChatPayload;
                         // Only adopt the chat if the user is still where they
                         // asked (the "New chat" screen, or the same chat).
-                        if (data?.chat_id && activeChatId.value === chatAtStart) {
+                        if (
+                            data?.chat_id &&
+                            activeChatId.value === chatAtStart
+                        ) {
                             adoptChatId(data.chat_id);
                             // The server titles a chat after its first
                             // question; show that without waiting.
                             const chat = chats.value.find(
                                 (c) => c.chat_id === data.chat_id,
                             );
-                            if (chat && !chat.title) chat.title = titleFrom(text);
+                            if (chat && !chat.title)
+                                chat.title = titleFrom(text);
                         }
                         break;
                     }
@@ -922,10 +929,16 @@ export const useAppStore = defineStore("app", () => {
                 }
             }
             live.streaming = false;
-            if (controller.signal.aborted && stopping.value) live.stopped = true;
-            if (!gotAnswer && !controller.signal.aborted && messages.value.includes(live)) {
+            if (controller.signal.aborted && stopping.value)
+                live.stopped = true;
+            if (
+                !gotAnswer &&
+                !controller.signal.aborted &&
+                messages.value.includes(live)
+            ) {
                 live.failed = true;
-                live.error = "The answer stream ended before an answer arrived.";
+                live.error =
+                    "The answer stream ended before an answer arrived.";
             }
             clearDraft();
             await refreshChats();
@@ -1078,7 +1091,10 @@ export const useAppStore = defineStore("app", () => {
             // A navigation abort must not settle state; only surface real errors.
             if (!isAbortLike(error) && !controller.signal.aborted) {
                 if (error instanceof ApiError && error.status === 404) {
-                    failRow(jobId, "The server no longer has this ingest (it may have restarted).");
+                    failRow(
+                        jobId,
+                        "The server no longer has this ingest (it may have restarted).",
+                    );
                 } else {
                     surfaceError(error);
                 }
@@ -1132,7 +1148,10 @@ export const useAppStore = defineStore("app", () => {
         if (activeChatId.value !== chatId) return;
         const job = response.jobs.find((j) => j.job_id === jobId);
         if (!job) {
-            failRow(jobId, `The server no longer has the ingest of ${filename}.`);
+            failRow(
+                jobId,
+                `The server no longer has the ingest of ${filename}.`,
+            );
             return;
         }
         for (const event of job.events) {

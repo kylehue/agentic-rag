@@ -57,7 +57,8 @@ function onDrop(event: DragEvent): void {
             drag and drop
         </p>
         <p class="text-xs text-muted-foreground">
-            PDF, Office, text, slides, spreadsheets, and images (up to 50 MB each)
+            PDF, Office, text, slides, spreadsheets, and images (up to 50 MB
+            each)
         </p>
         <input
             ref="inputRef"

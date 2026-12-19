@@ -41,7 +41,8 @@ export class SseDecoder {
                 continue;
             }
             const line = text.slice(start, index);
-            if (char === "\r" && index + 1 === text.length) this.endedOnCR = true;
+            if (char === "\r" && index + 1 === text.length)
+                this.endedOnCR = true;
             index += char === "\r" && text[index + 1] === "\n" ? 2 : 1;
             start = index;
             if (line === "") {

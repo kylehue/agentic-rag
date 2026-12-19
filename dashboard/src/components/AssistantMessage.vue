@@ -40,7 +40,9 @@ function citationClick(number: number): void {
                 data-testid="assistant-error"
             >
                 <CircleAlert class="mt-0.5 h-4 w-4 shrink-0" />
-                <span class="flex-1">{{ turn.error ?? "This run failed." }}</span>
+                <span class="flex-1">{{
+                    turn.error ?? "This run failed."
+                }}</span>
                 <button
                     v-if="isLast && !store.streaming"
                     type="button"

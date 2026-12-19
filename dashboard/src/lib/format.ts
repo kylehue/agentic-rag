@@ -100,7 +100,10 @@ export function relativeDate(
 }
 
 // A chat's display name: its title, or a short id until it has one.
-export function chatLabel(chat: { chat_id: string; title?: string | null }): string {
+export function chatLabel(chat: {
+    chat_id: string;
+    title?: string | null;
+}): string {
     return chat.title?.trim() || `Chat ${shortId(chat.chat_id)}`;
 }
 

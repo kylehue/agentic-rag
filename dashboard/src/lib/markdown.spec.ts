@@ -103,7 +103,11 @@ describe("citation badges", () => {
 
 describe("hidden citations", () => {
     it("leave no stray space before the punctuation", () => {
-        const html = renderMarkdown(createMarkdownRenderer(), "It was 24 kg #[1].", true);
+        const html = renderMarkdown(
+            createMarkdownRenderer(),
+            "It was 24 kg #[1].",
+            true,
+        );
         expect(html).toContain("It was 24 kg.");
     });
 });

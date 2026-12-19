@@ -179,7 +179,11 @@ describe("SourcesPanel", () => {
         // Pre-load the config store so the ingestion block renders (no API
         // round-trip needed for this assertion).
         const fixture = {
-            llm: { model: "gpt-4o", base_url: "https://api.example/v1", api_key: "****" },
+            llm: {
+                model: "gpt-4o",
+                base_url: "https://api.example/v1",
+                api_key: "****",
+            },
             mcp_servers: [],
             retrieval_top_k: 5,
             candidate_pool_size: 50,
@@ -213,18 +217,16 @@ describe("SourcesPanel", () => {
         const wrapper = mount(SourcesPanel);
         await wrapper.vm.$nextTick();
         // The strategy select + its explanation render.
-        expect(
-            wrapper.find('[data-testid="cfg-strategy"]').exists(),
-        ).toBe(true);
+        expect(wrapper.find('[data-testid="cfg-strategy"]').exists()).toBe(
+            true,
+        );
         expect(
             wrapper.find('[data-testid="cfg-strategy-desc"]').text(),
         ).toMatch(/fast/i);
         // The API toggle + the scoped save button render.
-        expect(
-            wrapper.find('[data-testid="cfg-use-api"]').exists(),
-        ).toBe(true);
-        expect(
-            wrapper.find('[data-testid="cfg-ingest-save"]').exists(),
-        ).toBe(true);
+        expect(wrapper.find('[data-testid="cfg-use-api"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="cfg-ingest-save"]').exists()).toBe(
+            true,
+        );
     });
 });

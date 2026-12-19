@@ -98,7 +98,10 @@ export function buildUpdate(
 
     // Scalars / booleans. An empty number field is a validation error (see
     // validateDraft), never an omitted field.
-    if (draft.retrievalTopK !== null && draft.retrievalTopK !== original.retrieval_top_k)
+    if (
+        draft.retrievalTopK !== null &&
+        draft.retrievalTopK !== original.retrieval_top_k
+    )
         update.retrieval_top_k = draft.retrievalTopK;
     if (
         draft.candidatePoolSize !== null &&
@@ -143,17 +146,21 @@ export function buildUpdate(
     const draftSig = mcpSignature(
         draft.mcpServers.map((s) => ({
             ...s,
-            headers: parseHeaders(s.headersJson) ?? { "invalid json": s.headersJson },
+            headers: parseHeaders(s.headersJson) ?? {
+                "invalid json": s.headersJson,
+            },
         })),
     );
     if (originalSig !== draftSig) {
-        update.mcp_servers = draft.mcpServers.map((s): McpServerConfigUpdate => {
-            const out: McpServerConfigUpdate = { name: s.name };
-            if (s.url) out.url = s.url;
-            if (s.transport) out.transport = s.transport;
-            out.headers = parseHeaders(s.headersJson) ?? {};
-            return out;
-        });
+        update.mcp_servers = draft.mcpServers.map(
+            (s): McpServerConfigUpdate => {
+                const out: McpServerConfigUpdate = { name: s.name };
+                if (s.url) out.url = s.url;
+                if (s.transport) out.transport = s.transport;
+                out.headers = parseHeaders(s.headersJson) ?? {};
+                return out;
+            },
+        );
     }
 
     return update;
@@ -189,7 +196,9 @@ export function validateDraft(
         if (value === null || !Number.isInteger(value))
             errors.push(`${limit.label} must be a whole number.`);
         else if (value < limit.min || value > limit.max)
-            errors.push(`${limit.label} must be between ${limit.min} and ${limit.max}.`);
+            errors.push(
+                `${limit.label} must be between ${limit.min} and ${limit.max}.`,
+            );
     }
     if (!draft.llm.model.trim()) errors.push("The LLM model is required.");
     if (!/^https?:\/\//.test(draft.llm.base_url.trim()))
@@ -203,10 +212,13 @@ export function validateDraft(
             errors.push(
                 `${label}: names use letters, digits, dashes or underscores (up to 40).`,
             );
-        if (names.has(server.name)) errors.push(`${label}: the name is used twice.`);
+        if (names.has(server.name))
+            errors.push(`${label}: the name is used twice.`);
         names.add(server.name);
         if (!/^https?:\/\//.test(server.url.trim()))
-            errors.push(`${label}: the URL must start with http:// or https://.`);
+            errors.push(
+                `${label}: the URL must start with http:// or https://.`,
+            );
         const headers = parseHeaders(server.headersJson);
         if (server.headersJson.trim() && headers === null) {
             errors.push(`${label}: headers must be a JSON object of strings.`);

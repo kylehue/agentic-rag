@@ -14,7 +14,11 @@ vi.mock("@/api/client", async () => {
 
 function configFixture(): PipelineConfig {
     return {
-        llm: { model: "gpt-4o", base_url: "https://api.example/v1", api_key: "****" },
+        llm: {
+            model: "gpt-4o",
+            base_url: "https://api.example/v1",
+            api_key: "****",
+        },
         mcp_servers: [
             {
                 name: "parallel",
@@ -66,7 +70,9 @@ describe("ChatConfigSheet", () => {
         const wrapper = mount(ChatConfigSheet);
         configStore.isOpen = false;
         await wrapper.vm.$nextTick();
-        expect(wrapper.find('[data-testid="config-body"]').exists()).toBe(false);
+        expect(wrapper.find('[data-testid="config-body"]').exists()).toBe(
+            false,
+        );
     });
 
     it("shows the form once loaded and open", async () => {
@@ -74,30 +80,29 @@ describe("ChatConfigSheet", () => {
         await wrapper.vm.$nextTick();
         expect(wrapper.find('[data-testid="config-body"]').exists()).toBe(true);
         expect(
-            (wrapper.find('[data-testid="cfg-llm-model"]').element as HTMLInputElement).value,
+            (
+                wrapper.find('[data-testid="cfg-llm-model"]')
+                    .element as HTMLInputElement
+            ).value,
         ).toBe("gpt-4o");
         expect(wrapper.find('[data-testid="cfg-topk"]').exists()).toBe(true);
-        expect(
-            wrapper.findAll('[data-testid="cfg-server"]').length,
-        ).toBe(1);
+        expect(wrapper.findAll('[data-testid="cfg-server"]').length).toBe(1);
     });
 
     it("renders the embedder/reranker model fields as dropdowns", async () => {
         const wrapper = await openAndLoad();
         await wrapper.vm.$nextTick();
-        for (const id of [
-            "cfg-text-emb",
-            "cfg-image-emb",
-            "cfg-reranker",
-        ]) {
-            const el = wrapper.find(`[data-testid="${id}"]`).element as HTMLSelectElement;
+        for (const id of ["cfg-text-emb", "cfg-image-emb", "cfg-reranker"]) {
+            const el = wrapper.find(`[data-testid="${id}"]`)
+                .element as HTMLSelectElement;
             expect(el.tagName).toBe("SELECT");
             // The current model is an option (included even if not curated).
             const options = [...el.options].map((o) => o.value);
             expect(options).toContain(el.value);
         }
         // The LLM model stays an input (free-form) but offers suggestions.
-        const llm = wrapper.find('[data-testid="cfg-llm-model"]').element as HTMLInputElement;
+        const llm = wrapper.find('[data-testid="cfg-llm-model"]')
+            .element as HTMLInputElement;
         expect(llm.tagName).toBe("INPUT");
         expect(llm.getAttribute("list")).toBe("cfg-llm-model-list");
     });
@@ -119,9 +124,12 @@ describe("ChatConfigSheet", () => {
     it("disables the embedder/reranker dropdowns once files exist", async () => {
         const wrapper = await openAndLoad();
         // No files: the dropdowns are enabled.
-        const textEmb = wrapper.find('[data-testid="cfg-text-emb"]').element as HTMLSelectElement;
+        const textEmb = wrapper.find('[data-testid="cfg-text-emb"]')
+            .element as HTMLSelectElement;
         expect(textEmb.disabled).toBe(false);
-        expect(wrapper.find('[data-testid="cfg-embedders-locked"]').exists()).toBe(false);
+        expect(
+            wrapper.find('[data-testid="cfg-embedders-locked"]').exists(),
+        ).toBe(false);
         // Add a file: the lock note appears and the dropdowns disable.
         app.activeChatFiles = [
             {
@@ -132,21 +140,28 @@ describe("ChatConfigSheet", () => {
             },
         ];
         await wrapper.vm.$nextTick();
-        expect(wrapper.find('[data-testid="cfg-embedders-locked"]').exists()).toBe(true);
         expect(
-            (wrapper.find('[data-testid="cfg-text-emb"]').element as HTMLSelectElement)
-                .disabled,
+            wrapper.find('[data-testid="cfg-embedders-locked"]').exists(),
+        ).toBe(true);
+        expect(
+            (
+                wrapper.find('[data-testid="cfg-text-emb"]')
+                    .element as HTMLSelectElement
+            ).disabled,
         ).toBe(true);
         // The reranker only reorders results, so it is never locked.
         expect(
-            (wrapper.find('[data-testid="cfg-reranker"]').element as HTMLSelectElement)
-                .disabled,
+            (
+                wrapper.find('[data-testid="cfg-reranker"]')
+                    .element as HTMLSelectElement
+            ).disabled,
         ).toBe(false);
     });
 
     it("the Save button is disabled when nothing changed", async () => {
         const wrapper = await openAndLoad();
-        const saveEl = wrapper.find('[data-testid="cfg-save"]').element as HTMLButtonElement;
+        const saveEl = wrapper.find('[data-testid="cfg-save"]')
+            .element as HTMLButtonElement;
         expect(saveEl.disabled).toBe(true);
     });
 
@@ -158,7 +173,8 @@ describe("ChatConfigSheet", () => {
         await wrapper.vm.$nextTick();
         expect(configStore.hasChanges).toBe(true);
 
-        const saveEl = wrapper.find('[data-testid="cfg-save"]').element as HTMLButtonElement;
+        const saveEl = wrapper.find('[data-testid="cfg-save"]')
+            .element as HTMLButtonElement;
         expect(saveEl.disabled).toBe(false);
 
         const saved = configFixture();
@@ -182,7 +198,8 @@ describe("ChatConfigSheet", () => {
         vi.mocked(api.updateChatConfig).mockRejectedValue(
             new ApiError(409, "embedder locked"),
         );
-        const saveEl = wrapper.find('[data-testid="cfg-save"]').element as HTMLButtonElement;
+        const saveEl = wrapper.find('[data-testid="cfg-save"]')
+            .element as HTMLButtonElement;
         await saveEl.click();
         await wrapper.vm.$nextTick();
         expect(wrapper.find('[data-testid="config-error"]').text()).toContain(
@@ -193,13 +210,18 @@ describe("ChatConfigSheet", () => {
     it("adds and removes an MCP server", async () => {
         const wrapper = await openAndLoad();
         await (
-            wrapper.find('[data-testid="cfg-add-server"]').element as HTMLButtonElement
+            wrapper.find('[data-testid="cfg-add-server"]')
+                .element as HTMLButtonElement
         ).click();
         await wrapper.vm.$nextTick();
         expect(wrapper.findAll('[data-testid="cfg-server"]').length).toBe(2);
         // Remove the last one.
-        const removeButtons = wrapper.findAll('[data-testid="cfg-server-remove"]');
-        await (removeButtons[removeButtons.length - 1].element as HTMLButtonElement).click();
+        const removeButtons = wrapper.findAll(
+            '[data-testid="cfg-server-remove"]',
+        );
+        await (
+            removeButtons[removeButtons.length - 1].element as HTMLButtonElement
+        ).click();
         await wrapper.vm.$nextTick();
         expect(wrapper.findAll('[data-testid="cfg-server"]').length).toBe(1);
     });
@@ -210,7 +232,8 @@ describe("ChatConfigSheet", () => {
         await wrapper.vm.$nextTick();
         expect(configStore.hasChanges).toBe(true);
         await (
-            wrapper.find('[data-testid="cfg-reset"]').element as HTMLButtonElement
+            wrapper.find('[data-testid="cfg-reset"]')
+                .element as HTMLButtonElement
         ).click();
         await wrapper.vm.$nextTick();
         expect(configStore.draft!.retrievalTopK).toBe(5);

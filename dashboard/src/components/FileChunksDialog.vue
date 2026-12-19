@@ -79,7 +79,11 @@ function pageOf(chunk: StoredChunk): number | null {
                     <button
                         type="button"
                         class="underline underline-offset-2"
-                        @click="store.openFileChunks(store.fileChunks.originSourceId)"
+                        @click="
+                            store.openFileChunks(
+                                store.fileChunks.originSourceId,
+                            )
+                        "
                     >
                         Try again
                     </button>

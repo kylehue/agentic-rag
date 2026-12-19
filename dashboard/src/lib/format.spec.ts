@@ -35,7 +35,9 @@ describe("relativeDate", () => {
     });
 
     it("renders future timestamps (clock skew) as now", () => {
-        expect(relativeDate(at(2026, 6, 25), now)).toBe(relativeDate(now.getTime() / 1000, now));
+        expect(relativeDate(at(2026, 6, 25), now)).toBe(
+            relativeDate(now.getTime() / 1000, now),
+        );
     });
 });
 
@@ -113,10 +115,16 @@ describe("truncateArgs", () => {
 
 describe("chat labels", () => {
     it("uses the title, else a short id", () => {
-        expect(chatLabel({ chat_id: "abcdef1234567890", title: "Refunds" })).toBe("Refunds");
-        expect(chatLabel({ chat_id: "abcdef1234567890", title: "  " })).toMatch(/^Chat /);
+        expect(
+            chatLabel({ chat_id: "abcdef1234567890", title: "Refunds" }),
+        ).toBe("Refunds");
+        expect(chatLabel({ chat_id: "abcdef1234567890", title: "  " })).toMatch(
+            /^Chat /,
+        );
         expect(chatLabel({ chat_id: "abcdef1234567890" })).toMatch(/^Chat /);
-        expect(titleFrom("  What is\n the   policy? ")).toBe("What is the policy?");
+        expect(titleFrom("  What is\n the   policy? ")).toBe(
+            "What is the policy?",
+        );
         expect(titleFrom("x".repeat(100))).toHaveLength(80);
     });
 });

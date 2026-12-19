@@ -34,9 +34,18 @@ const emit = defineEmits<{
                 data-testid="cfg-strategy"
                 :value="strategy"
                 class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                @change="emit('update:strategy', ($event.target as HTMLSelectElement).value)"
+                @change="
+                    emit(
+                        'update:strategy',
+                        ($event.target as HTMLSelectElement).value,
+                    )
+                "
             >
-                <option v-for="s in PARTITION_STRATEGIES" :key="s.value" :value="s.value">
+                <option
+                    v-for="s in PARTITION_STRATEGIES"
+                    :key="s.value"
+                    :value="s.value"
+                >
                     {{ s.value }}
                 </option>
             </select>
@@ -56,7 +65,12 @@ const emit = defineEmits<{
                 data-testid="cfg-use-api"
                 :checked="useApi"
                 class="h-4 w-4 rounded border-input accent-primary"
-                @change="emit('update:useApi', ($event.target as HTMLInputElement).checked)"
+                @change="
+                    emit(
+                        'update:useApi',
+                        ($event.target as HTMLInputElement).checked,
+                    )
+                "
             />
             Use the Unstructured API
         </label>

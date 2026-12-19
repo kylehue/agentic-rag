@@ -35,7 +35,9 @@ describe("ToolSteps", () => {
     it("stops spinning once the run is over", () => {
         const wrapper = mount(ToolSteps, {
             props: {
-                steps: [{ name: "search_documents", arguments: {}, result: null }],
+                steps: [
+                    { name: "search_documents", arguments: {}, result: null },
+                ],
                 streaming: false,
             },
         });

@@ -12,7 +12,11 @@ vi.mock("@/api/client", async () => {
 
 function configFixture(): PipelineConfig {
     return {
-        llm: { model: "gpt-4o", base_url: "https://api.example/v1", api_key: "****" },
+        llm: {
+            model: "gpt-4o",
+            base_url: "https://api.example/v1",
+            api_key: "****",
+        },
         mcp_servers: [],
         retrieval_top_k: 5,
         candidate_pool_size: 50,
@@ -140,10 +144,16 @@ describe("config store", () => {
     });
 
     it("ignores a config that arrives after the user switched chats", async () => {
-        let resolveSlow!: (value: { chat_id: string; config: PipelineConfig }) => void;
+        let resolveSlow!: (value: {
+            chat_id: string;
+            config: PipelineConfig;
+        }) => void;
         vi.mocked(api.getChatConfig)
             .mockImplementationOnce(() => new Promise((r) => (resolveSlow = r)))
-            .mockResolvedValueOnce({ chat_id: "c2", config: { ...configFixture(), retrieval_top_k: 7 } });
+            .mockResolvedValueOnce({
+                chat_id: "c2",
+                config: { ...configFixture(), retrieval_top_k: 7 },
+            });
         const slow = store.load("c1");
         await store.load("c2");
         resolveSlow({ chat_id: "c1", config: configFixture() });

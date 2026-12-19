@@ -307,7 +307,9 @@ describe("ask flow", () => {
         const assistant = store.messages[1];
         expect(assistant.kind === "assistant" && assistant.failed).toBe(true);
         if (assistant.kind === "assistant")
-            expect(assistant.error).toBe("The LLM endpoint refused the request.");
+            expect(assistant.error).toBe(
+                "The LLM endpoint refused the request.",
+            );
     });
 
     it("flags a stream that ends without an answer", async () => {

@@ -59,10 +59,7 @@ export const LLM_MODEL_SUGGESTIONS: string[] = [
 
 // Build a `<select>` option list that always includes the current value, even
 // if it is not in the curated set (so we never drop the active model).
-export function optionsFor(
-    curated: string[],
-    current: string,
-): string[] {
+export function optionsFor(curated: string[], current: string): string[] {
     if (current && !curated.includes(current)) return [current, ...curated];
     return [...curated];
 }
@@ -72,18 +69,15 @@ export function optionsFor(
 export const PARTITION_STRATEGIES: { value: string; blurb: string }[] = [
     {
         value: "fast",
-        blurb:
-            "Fastest and cheapest. Layout heuristics without full document analysis. Good for clean text, Markdown, and simple PDFs.",
+        blurb: "Fastest and cheapest. Layout heuristics without full document analysis. Good for clean text, Markdown, and simple PDFs.",
     },
     {
         value: "hi_res",
-        blurb:
-            "Uses layout detection (hi_res pipeline) for the most accurate extraction. Slower, and needs the local PDF dependencies (poppler, tesseract, libreoffice). Best for complex or scanned layouts and tables.",
+        blurb: "Uses layout detection (hi_res pipeline) for the most accurate extraction. Slower, and needs the local PDF dependencies (poppler, tesseract, libreoffice). Best for complex or scanned layouts and tables.",
     },
     {
         value: "ocr_only",
-        blurb:
-            "Runs OCR only. Best for image-only / scanned PDFs where the text is not selectable. Slowest of the three.",
+        blurb: "Runs OCR only. Best for image-only / scanned PDFs where the text is not selectable. Slowest of the three.",
     },
 ];
 

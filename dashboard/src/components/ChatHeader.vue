@@ -73,7 +73,11 @@ const subtitle = computed(() =>
                 @keydown.escape.prevent="editing = false"
                 @blur="saveRename"
             />
-            <h1 v-else class="truncate text-sm font-semibold" data-testid="chat-title">
+            <h1
+                v-else
+                class="truncate text-sm font-semibold"
+                data-testid="chat-title"
+            >
                 <button
                     v-if="store.activeChatId"
                     type="button"

@@ -21,7 +21,9 @@ const signature = computed(() => {
     const last = store.messages[store.messages.length - 1];
     if (!last || last.kind !== "assistant")
         return `${store.messages.length}:${store.streaming}`;
-    const results = last.toolSteps.filter((step) => step.result !== null).length;
+    const results = last.toolSteps.filter(
+        (step) => step.result !== null,
+    ).length;
     return [
         store.messages.length,
         last.answer?.length ?? 0,

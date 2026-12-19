@@ -57,7 +57,8 @@ export type ChunkRefs = Record<
     { origin_source_id: string; chunk_id: string }
 >;
 
-export type IngestStatus = "queued" | "running" | "done" | "error" | "cancelled";
+export type IngestStatus =
+    "queued" | "running" | "done" | "error" | "cancelled";
 
 export interface IngestJob {
     job_id: string;

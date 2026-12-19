@@ -75,7 +75,9 @@ async function onIngestSave(): Promise<void> {
                         <Button
                             size="sm"
                             data-testid="cfg-ingest-save"
-                            :disabled="!config.hasIngestionChanges || config.saving"
+                            :disabled="
+                                !config.hasIngestionChanges || config.saving
+                            "
                             @click="onIngestSave"
                         >
                             {{ config.saving ? "Saving…" : "Save" }}

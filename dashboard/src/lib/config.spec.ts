@@ -4,7 +4,11 @@ import { buildUpdate, parseHeaders, toDraft, validateDraft } from "./config";
 
 function sampleConfig(): PipelineConfig {
     return {
-        llm: { model: "gpt-4o", base_url: "https://api.example/v1", api_key: "****" },
+        llm: {
+            model: "gpt-4o",
+            base_url: "https://api.example/v1",
+            api_key: "****",
+        },
         mcp_servers: [
             {
                 name: "parallel",
@@ -94,7 +98,9 @@ describe("buildUpdate", () => {
         const update = buildUpdate(original, draft);
         expect(update.mcp_servers?.[0].url).toBe("https://mcp2.example/sse");
         // The masked value can't follow the server to a new URL.
-        expect(validateDraft(original, draft).join(" ")).toContain("Enter them again");
+        expect(validateDraft(original, draft).join(" ")).toContain(
+            "Enter them again",
+        );
         draft.mcpServers[0].headersJson = '{"Authorization": "Bearer new"}';
         expect(validateDraft(original, draft)).toEqual([]);
     });
@@ -113,7 +119,9 @@ describe("buildUpdate", () => {
         const original = sampleConfig();
         const draft = toDraft(original);
         draft.mcpServers[0].headersJson = "";
-        expect(buildUpdate(original, draft).mcp_servers?.[0].headers).toEqual({});
+        expect(buildUpdate(original, draft).mcp_servers?.[0].headers).toEqual(
+            {},
+        );
     });
 
     it("never sends an empty number field", () => {

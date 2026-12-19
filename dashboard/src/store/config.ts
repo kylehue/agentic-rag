@@ -15,7 +15,9 @@ import { useAppStore } from "./app";
 // diffs against, the live draft, and the load/save lifecycle. Kept separate
 // from the app store because it is a self-contained feature (open, edit, save).
 // The draft fields behind some update keys, for a partial save.
-const DRAFT_FIELD: Partial<Record<keyof PipelineConfigUpdate, keyof DraftConfig>> = {
+const DRAFT_FIELD: Partial<
+    Record<keyof PipelineConfigUpdate, keyof DraftConfig>
+> = {
     text_partition_strategy: "textPartitionStrategy",
     unstructured_use_api: "unstructuredUseApi",
     unstructured_api_key: "unstructuredApiKey",
@@ -137,7 +139,9 @@ export const useConfigStore = defineStore("config", () => {
     }
 
     // Save the draft's changes, or only `fields` of them.
-    async function save(fields?: (keyof PipelineConfigUpdate)[]): Promise<void> {
+    async function save(
+        fields?: (keyof PipelineConfigUpdate)[],
+    ): Promise<void> {
         if (!original.value || !draft.value || !chatId.value || saving.value)
             return;
         let body = update.value;
@@ -194,7 +198,8 @@ export const useConfigStore = defineStore("config", () => {
         }
         app.requestConfirm({
             title: "Discard unsaved settings?",
-            description: "Your changes to this chat's settings haven't been saved.",
+            description:
+                "Your changes to this chat's settings haven't been saved.",
             destructive: true,
             onConfirm: () => {
                 reset();

@@ -113,6 +113,8 @@ class FakeLLM(LLMProvider):
             yield RawDelta(text=text)
         for call in result.tool_calls:
             yield RawDelta(tool_call=call)
+        if result.finish_reason:
+            yield RawDelta(finish_reason=result.finish_reason)
 
 
 class FakeEmbedder(TextEmbedder):
@@ -130,9 +132,7 @@ class FakeImageEmbedder(ImageEmbedder):
 
 class FakeVectorStorage(VectorStorage):
     def __init__(self) -> None:
-        self.added: list[
-            tuple[list[str], list[list[float]], list[dict] | None]
-        ] = []
+        self.added: list[tuple[list[str], list[list[float]], list[dict] | None]] = []
         self.deleted: list[list[str]] = []
 
     async def close(self) -> None:
@@ -142,7 +142,11 @@ class FakeVectorStorage(VectorStorage):
         if len(ids) != len(embeddings):
             raise ValueError("ids and embeddings must have the same length")
         self.added.append(
-            (list(ids), [list(e) for e in embeddings], list(metadatas) if metadatas else None)
+            (
+                list(ids),
+                [list(e) for e in embeddings],
+                list(metadatas) if metadatas else None,
+            )
         )
 
     async def search(self, query_embedding, top_k=5, where=None):
@@ -185,6 +189,9 @@ class FakeSqlStorage(SqlStorage):
     async def get_all(self, table_name, condition=None, limit=None):
         return []
 
+    async def update(self, table_name, values, condition) -> int:
+        return 0
+
     async def delete(self, table_name, condition) -> bool:
         return False
 
@@ -216,9 +223,6 @@ class FakeFileStorage(FileStorage):
 
     async def read_bytes(self, full_path: str) -> bytes:
         return self.files[full_path]
-
-    def create_link(self, full_path: str) -> str:
-        return f"/files/{full_path.rsplit('/', 1)[-1]}"
 
 
 def make_ingestion_file(

@@ -50,7 +50,9 @@ class PluginRegistry:
         context: IngestionContext,
         runtime: IngestionRuntime,
     ) -> None:
-        await self._fan(self._plugins, lambda p: p.on_ingestion_started(context, runtime))
+        await self._fan(
+            self._plugins, lambda p: p.on_ingestion_started(context, runtime)
+        )
 
     async def ingestion_process(
         self,
@@ -71,7 +73,9 @@ class PluginRegistry:
         context: IngestionContext,
         runtime: IngestionRuntime,
     ) -> None:
-        await self._fan(self._plugins, lambda p: p.on_file_emitted(emitted_file, context, runtime))
+        await self._fan(
+            self._plugins, lambda p: p.on_file_emitted(emitted_file, context, runtime)
+        )
 
     async def file_subprocessed(
         self,
@@ -91,7 +95,9 @@ class PluginRegistry:
         context: IngestionContext,
         runtime: IngestionRuntime,
     ) -> None:
-        await self._fan(self._plugins, lambda p: p.on_file_completed(chunks, context, runtime))
+        await self._fan(
+            self._plugins, lambda p: p.on_file_completed(chunks, context, runtime)
+        )
 
     async def ingestion_completed(
         self,
@@ -99,7 +105,9 @@ class PluginRegistry:
         context: IngestionContext,
         runtime: IngestionRuntime,
     ) -> None:
-        await self._fan(self._plugins, lambda p: p.on_ingestion_completed(chunks, context, runtime))
+        await self._fan(
+            self._plugins, lambda p: p.on_ingestion_completed(chunks, context, runtime)
+        )
 
     # --- retrieval events ---
 
@@ -124,7 +132,9 @@ class PluginRegistry:
         context: RetrievalContext,
         runtime: RetrievalRuntime,
     ) -> None:
-        await self._fan(self._plugins, lambda p: p.on_retrieval_completed(chunks, context, runtime))
+        await self._fan(
+            self._plugins, lambda p: p.on_retrieval_completed(chunks, context, runtime)
+        )
 
     # --- fan-out ---
 

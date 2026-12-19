@@ -1,16 +1,18 @@
 import asyncio
 
 import pytest
+from fakes import FakeLLM, build_rag_service, drain, make_tool, tool_call_response
 
 from app.agent import AnswerEvent, ToolCallEvent, ToolResultEvent
+from app.agent.graph import BUDGET_EXHAUSTED_ANSWER
 from app.agent_tools import (
+    RAG_TOOLSET,
     AgentToolset,
     EvidenceIndex,
     PerformSqlToDocumentRecordsTool,
     PerformSqlToDocumentTool,
     SearchDocumentTool,
     ValidateChunkAsStructuredDataTool,
-    RAG_TOOLSET,
     flatten_tools,
     render_tool_blocks,
     resolve_citations,
@@ -21,8 +23,6 @@ from app.models.rag import RagAnswer
 from app.models.stream import StreamEvent
 from app.retrievers.base import Retriever
 from app.services.rag_agent import RagAgentService, to_stream_event
-
-from fakes import FakeLLM, build_rag_service, drain, make_tool, tool_call_response
 
 FULL_ANSWER = "The garden plan is in the report."
 
@@ -54,6 +54,7 @@ def make_chunk(chunk_id: str, plugin: str = "text", text: str = "evidence"):
 
 
 def make_agent(llm, tools=None, retriever=None, **kwargs) -> RagAgentService:
+    kwargs.setdefault("max_tool_rounds", 3)
     return RagAgentService(
         rag_service=build_rag_service(
             llm, retriever if retriever is not None else NoopRetriever()
@@ -87,9 +88,7 @@ def test_ask_uses_a_tool_then_answers():
     # The first LLM call was made with the tool spec; the tool result was
     # fed back before the final call.
     assert [spec.name for spec in llm.tools[0]] == ["search_documents"]
-    assert any(
-        "found: garden plan" in str(message.content) for message in llm.calls[1]
-    )
+    assert any("found: garden plan" in str(message.content) for message in llm.calls[1])
 
 
 def test_thought_signature_round_trips_to_the_next_turn():
@@ -139,14 +138,20 @@ def test_ask_answers_without_tools_when_none_are_requested():
 def test_ask_executes_several_tool_rounds():
     calls: list = []
     llm = FakeLLM(
-        tool_call_response("validate_chunk_as_structured_data", {"source_id": "tbl-src"}),
-        tool_call_response("perform_sql_to_document", {"source_id": "tbl-src", "sql_query": "SELECT 1"}),
+        tool_call_response(
+            "validate_chunk_as_structured_data", {"source_id": "tbl-src"}
+        ),
+        tool_call_response(
+            "perform_sql_to_document", {"source_id": "tbl-src", "sql_query": "SELECT 1"}
+        ),
         RawResult(content="The total is 35."),
     )
     agent = make_agent(
         llm,
         [
-            make_tool("validate_chunk_as_structured_data", "columns: region, amount", calls),
+            make_tool(
+                "validate_chunk_as_structured_data", "columns: region, amount", calls
+            ),
             make_tool("perform_sql_to_document", "total is 35", calls),
         ],
     )
@@ -166,8 +171,16 @@ def test_ask_runs_a_round_of_parallel_tool_calls_at_once():
         RawResult(
             content="",
             tool_calls=(
-                ToolCall(id="c1", name="validate_chunk_as_structured_data", arguments={"source_id": "tbl-src"}),
-                ToolCall(id="c2", name="perform_sql_to_document_records", arguments={"sql": "SELECT 1"}),
+                ToolCall(
+                    id="c1",
+                    name="validate_chunk_as_structured_data",
+                    arguments={"source_id": "tbl-src"},
+                ),
+                ToolCall(
+                    id="c2",
+                    name="perform_sql_to_document_records",
+                    arguments={"sql": "SELECT 1"},
+                ),
             ),
         ),
         RawResult(content="Done."),
@@ -175,7 +188,9 @@ def test_ask_runs_a_round_of_parallel_tool_calls_at_once():
     agent = make_agent(
         llm,
         [
-            make_tool("validate_chunk_as_structured_data", "columns: region, amount", calls),
+            make_tool(
+                "validate_chunk_as_structured_data", "columns: region, amount", calls
+            ),
             make_tool("perform_sql_to_document_records", "no records", calls),
         ],
     )
@@ -245,6 +260,10 @@ def test_budget_exhausted_call_has_no_trailing_system_message():
     roles = [message.role for message in llm.calls[-1]]
     assert roles.count("system") == 1
     assert roles[0] == "system"
+    # The one system message tells the model its tool steps are used up, so
+    # the answer doesn't promise to look anything else up.
+    assert "used all your tool steps" in str(llm.calls[-1][0].content)
+    assert "used all your tool steps" not in str(llm.calls[0][0].content)
 
 
 def test_ask_continues_the_conversation_on_a_chat():
@@ -317,13 +336,13 @@ def test_stop_returns_false_when_nothing_is_running():
 
 
 def test_delete_chat_removes_the_history_and_the_rag_data(tmp_path):
+    from fakes import FakeEmbedder, FakeImageEmbedder, FakeVectorStorage
+    from test_file_management import seed_tree
+
     from app.database import CHUNK_TABLE_NAME, DOCUMENT_METADATA_TABLE_NAME
     from app.services.rag import RagService
     from app.store_file.local import LocalFileStorage
     from app.store_sql.local import LocalSqlStorage
-
-    from fakes import FakeEmbedder, FakeImageEmbedder, FakeVectorStorage
-    from test_file_management import seed_tree
 
     sql_storage = LocalSqlStorage(storage_dir=tmp_path / "sql")
     file_storage = LocalFileStorage(storage_dir=tmp_path / "file")
@@ -338,7 +357,9 @@ def test_delete_chat_removes_the_history_and_the_rag_data(tmp_path):
         sql_storage=sql_storage,
         file_storage=file_storage,
     )
-    agent = RagAgentService(rag_service=rag, tools=[make_tool("search_documents")])
+    agent = RagAgentService(
+        rag_service=rag, tools=[make_tool("search_documents")], max_tool_rounds=3
+    )
 
     async def flow():
         await sql_storage.create_tables()
@@ -378,6 +399,7 @@ def test_delete_chat_with_no_history_on_a_durable_checkpointer(tmp_path):
         rag_service=build_rag_service(FakeLLM("ok"), NoopRetriever()),
         tools=[make_tool("search_documents")],
         checkpoint_dir=str(tmp_path / "ckpts"),
+        max_tool_rounds=3,
     )
 
     async def flow():
@@ -478,9 +500,7 @@ def test_ask_reports_only_the_cited_chunks():
 
     assert result.query == "what?"
     assert result.answer == "Grounded answer. #[2]"
-    assert result.chunk_refs == {
-        "#[2]": {"chunk_id": "c2", "origin_source_id": "s1"}
-    }
+    assert result.chunk_refs == {"#[2]": {"chunk_id": "c2", "origin_source_id": "s1"}}
 
 
 def test_ask_without_citations_reports_no_chunk_refs():
@@ -566,16 +586,21 @@ def test_ask_cites_a_table_it_computes_over(tmp_path):
     rag = build_rag_service(
         llm, NoopRetriever(), sql_storage=sql_storage, file_storage=file_storage
     )
-    agent = RagAgentService(rag_service=rag, tools=[PerformSqlToDocumentTool()])
+    agent = RagAgentService(
+        rag_service=rag,
+        tools=[PerformSqlToDocumentTool()],
+        max_tool_rounds=3,
+    )
 
     result = asyncio.run(agent.ask("total?", chat_id="chat-a"))
 
     assert result.chunk_refs == {"#[1]": {"chunk_id": "tc1", "origin_source_id": "tbl"}}
 
 
-def test_ask_raises_when_the_run_never_answers():
+def test_ask_answers_even_when_the_model_ignores_the_budget():
     # The fake repeats its last scripted call, so the model keeps requesting
-    # the tool even after the budget forces a tool-free final round.
+    # the tool even after the budget forces a tool-free final round. The
+    # calls are dropped and the run still ends with an answer.
     llm = FakeLLM(tool_call_response("search_documents"))
     agent = make_agent(
         llm,
@@ -583,14 +608,23 @@ def test_ask_raises_when_the_run_never_answers():
         max_tool_rounds=1,
     )
 
+    result = asyncio.run(agent.ask("loop?", chat_id="s1"))
+
+    assert result.answer == BUDGET_EXHAUSTED_ANSWER
+
+
+def test_ask_raises_when_the_model_returns_nothing():
+    agent = make_agent(FakeLLM(RawResult(content="")))
+
     with pytest.raises(RuntimeError):
-        asyncio.run(agent.ask("loop?", chat_id="s1"))
+        asyncio.run(agent.ask("hello?", chat_id="s1"))
 
 
 def test_duplicate_bare_tool_names_are_deduped():
     agent = RagAgentService(
         rag_service=build_rag_service(FakeLLM(), NoopRetriever()),
         tools=[make_tool("dup"), make_tool("dup")],
+        max_tool_rounds=3,
     )
     # The first occurrence wins; the duplicate is dropped, not an error.
     assert [tool.name for tool in agent._tools] == ["dup"]
@@ -610,7 +644,9 @@ def test_system_prompt_is_built_from_the_tools_outline():
     # The persona, rules, and the current date/time (so time-relative
     # questions can be answered)...
     assert "retrieval-augmented assistant" in system_prompt
-    assert "Cite the evidence you use" in system_prompt
+    assert "Put the marker right after each fact" in system_prompt
+    assert "Search first" in system_prompt
+    assert "Never show them in an answer" in system_prompt
     assert "Current date and time:" in system_prompt
     # ...and a Tools section derived from the tool definitions.
     assert "Tools:" in system_prompt
@@ -672,6 +708,7 @@ def test_agent_accepts_a_toolset_and_uses_its_instructions():
     agent = RagAgentService(
         rag_service=build_rag_service(llm, NoopRetriever()),
         tools=[toolset],
+        max_tool_rounds=3,
     )
 
     asyncio.run(agent.ask("q", chat_id="s1"))
@@ -706,6 +743,7 @@ def test_duplicate_tool_names_across_a_toolset_and_a_bare_tool_are_deduped():
     agent = RagAgentService(
         rag_service=build_rag_service(FakeLLM(), NoopRetriever()),
         tools=[toolset, make_tool("dup")],
+        max_tool_rounds=3,
     )
     # The first occurrence wins; the duplicate is dropped, not an error.
     assert [tool.name for tool in agent._tools] == ["dup"]
@@ -801,8 +839,16 @@ def test_ask_stream_parallel_calls_yield_every_step_in_order():
         RawResult(
             content="",
             tool_calls=(
-                ToolCall(id="c1", name="validate_chunk_as_structured_data", arguments={"source_id": "tbl-src"}),
-                ToolCall(id="c2", name="perform_sql_to_document_records", arguments={"sql": "SELECT 1"}),
+                ToolCall(
+                    id="c1",
+                    name="validate_chunk_as_structured_data",
+                    arguments={"source_id": "tbl-src"},
+                ),
+                ToolCall(
+                    id="c2",
+                    name="perform_sql_to_document_records",
+                    arguments={"sql": "SELECT 1"},
+                ),
             ),
         ),
         RawResult(content="Done."),
@@ -822,7 +868,10 @@ def test_ask_stream_parallel_calls_yield_every_step_in_order():
     assert items[:5] == [
         StreamEvent(
             "tool_call",
-            {"name": "validate_chunk_as_structured_data", "arguments": {"source_id": "tbl-src"}},
+            {
+                "name": "validate_chunk_as_structured_data",
+                "arguments": {"source_id": "tbl-src"},
+            },
         ),
         StreamEvent(
             "tool_call",
@@ -833,7 +882,10 @@ def test_ask_stream_parallel_calls_yield_every_step_in_order():
         ),
         StreamEvent(
             "tool_result",
-            {"name": "validate_chunk_as_structured_data", "content": "columns: region, amount"},
+            {
+                "name": "validate_chunk_as_structured_data",
+                "content": "columns: region, amount",
+            },
         ),
         StreamEvent(
             "tool_result",
@@ -895,12 +947,7 @@ def test_ask_stream_carries_tool_errors_as_steps():
 
 
 def test_ask_stream_raises_when_the_run_never_answers():
-    llm = FakeLLM(tool_call_response("search_documents"))
-    agent = make_agent(
-        llm,
-        [make_tool("search_documents", "still searching")],
-        max_tool_rounds=1,
-    )
+    agent = make_agent(FakeLLM(RawResult(content="")))
 
     async def go():
         await drain(agent.ask_stream("loop?", chat_id="s1"))

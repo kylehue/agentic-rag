@@ -13,6 +13,20 @@ function emptyFrames(): AsyncGenerator<FakeFrame> {
     return (async function* () {})();
 }
 
+// Ingest rows are keyed by job id (two uploads can share a file name), so
+// the specs look rows up by file name.
+let current: ReturnType<typeof useAppStore> | null = null;
+
+function rowFor(filename: string) {
+    return Object.values(current?.ingests ?? {}).find(
+        (row) => row.filename === filename,
+    );
+}
+
+function rowFiles(): string[] {
+    return Object.values(current?.ingests ?? {}).map((row) => row.filename);
+}
+
 describe("ingest", () => {
     let store: ReturnType<typeof useAppStore>;
 
@@ -20,6 +34,7 @@ describe("ingest", () => {
         window.localStorage.clear();
         setActivePinia(createPinia());
         store = useAppStore();
+        current = store;
         store.activeChatId = "c1";
         vi.mocked(api.listChats).mockResolvedValue([
             { chat_id: "c1", created_at: 1000, sources: [] },
@@ -33,6 +48,27 @@ describe("ingest", () => {
     });
 
     it("registers a progress row per job and attaches each stream", async () => {
+        // The server still has both jobs, so the reconcile after the (empty)
+        // streams end keeps the rows queued.
+        vi.mocked(api.ingestJobs).mockResolvedValue({
+            chat_id: "c1",
+            jobs: [
+                {
+                    job_id: "j1",
+                    status: "queued",
+                    file: "a.txt",
+                    created_at: 1,
+                    events: [],
+                },
+                {
+                    job_id: "j2",
+                    status: "queued",
+                    file: "b.txt",
+                    created_at: 1,
+                    events: [],
+                },
+            ],
+        });
         vi.mocked(api.uploadFiles).mockResolvedValue({
             chat_id: "c1",
             jobs: [
@@ -51,8 +87,8 @@ describe("ingest", () => {
             expect.any(Array),
             "c1",
         );
-        expect(Object.keys(store.ingests).sort()).toEqual(["a.txt", "b.txt"]);
-        expect(store.ingests["a.txt"]).toMatchObject({
+        expect(rowFiles().sort()).toEqual(["a.txt", "b.txt"]);
+        expect(rowFor("a.txt")).toMatchObject({
             status: "queued",
             stage: "queued",
         });
@@ -104,10 +140,10 @@ describe("ingest", () => {
         await store.upload([new File(["x"], "a.txt")]);
 
         // The row disappears when the job settles; the file is durable by then.
-        await vi.waitFor(() => expect(store.ingests["a.txt"]).toBeUndefined());
+        await vi.waitFor(() => expect(rowFor("a.txt")).toBeUndefined());
         expect(store.activeChatFiles.map((f) => f.filename)).toEqual(["a.txt"]);
         // No filename may appear in both lists at once.
-        expect(store.ingests["a.txt"]).toBeUndefined();
+        expect(rowFor("a.txt")).toBeUndefined();
         expect(store.activeChatFiles.some((f) => f.filename === "a.txt")).toBe(
             true,
         );
@@ -128,10 +164,8 @@ describe("ingest", () => {
 
         await store.upload([new File(["x"], "a.txt")]);
 
-        await vi.waitFor(() =>
-            expect(store.ingests["a.txt"]?.status).toBe("error"),
-        );
-        expect(store.ingests["a.txt"]?.error).toBe("Invalid document.");
+        await vi.waitFor(() => expect(rowFor("a.txt")?.status).toBe("error"));
+        expect(rowFor("a.txt")?.error).toBe("Invalid document.");
     });
 
     it("adopts a chat minted by the upload", async () => {
@@ -197,12 +231,10 @@ describe("ingest", () => {
 
         await store.upload([new File(["x"], "doc.pdf")]);
 
-        await vi.waitFor(() =>
-            expect(store.ingests["doc.pdf"]).toBeUndefined(),
-        );
+        await vi.waitFor(() => expect(rowFor("doc.pdf")).toBeUndefined());
         // The sub-file never gets its own (permanently unsettled) row.
-        expect(store.ingests["doc_table_1.csv"]).toBeUndefined();
-        expect(Object.keys(store.ingests)).toEqual([]);
+        expect(rowFor("doc_table_1.csv")).toBeUndefined();
+        expect(rowFiles()).toEqual([]);
         expect(store.activeChatFiles.map((f) => f.filename)).toEqual([
             "doc.pdf",
         ]);
@@ -266,12 +298,12 @@ describe("ingest", () => {
         await store.upload([new File(["x"], "a.txt")]);
 
         // The row settles without a page refresh.
-        await vi.waitFor(() => expect(store.ingests["a.txt"]).toBeUndefined());
+        await vi.waitFor(() => expect(rowFor("a.txt")).toBeUndefined());
         expect(vi.mocked(api.ingestJobs)).toHaveBeenCalledWith("c1");
         expect(store.activeChatFiles.map((f) => f.filename)).toEqual(["a.txt"]);
     });
 
-    it("shares one progress row per filename (known limitation)", async () => {
+    it("keeps separate rows for two files with the same name", async () => {
         vi.mocked(api.uploadFiles).mockResolvedValue({
             chat_id: "c1",
             jobs: [
@@ -286,7 +318,8 @@ describe("ingest", () => {
             new File(["y"], "a.txt"),
         ]);
 
-        expect(Object.keys(store.ingests)).toEqual(["a.txt"]);
+        expect(rowFiles()).toEqual(["a.txt", "a.txt"]);
+        expect(Object.keys(store.ingests).sort()).toEqual(["j1", "j2"]);
     });
 });
 
@@ -297,6 +330,7 @@ describe("ingest recovery", () => {
         window.localStorage.clear();
         setActivePinia(createPinia());
         store = useAppStore();
+        current = store;
         store.activeChatId = "c1";
         vi.mocked(api.ingestStream).mockImplementation(() => emptyFrames());
         vi.mocked(api.listFiles).mockResolvedValue({
@@ -353,13 +387,13 @@ describe("ingest recovery", () => {
 
         await store.recoverIngests();
 
-        expect(store.ingests["a.txt"]).toMatchObject({
+        expect(rowFor("a.txt")).toMatchObject({
             status: "running",
             stage: "embedding",
             chunkCount: 2,
             progress: 85,
         });
-        expect(store.ingests["b.txt"]).toBeUndefined();
+        expect(rowFor("b.txt")).toBeUndefined();
         expect(vi.mocked(api.ingestStream)).toHaveBeenCalledWith(
             "j1",
             expect.any(AbortSignal),
@@ -407,10 +441,130 @@ describe("ingest recovery", () => {
         await store.recoverIngests();
 
         await vi.waitFor(() =>
-            expect(store.ingests["a.txt"]?.stage).toBe("embedding"),
+            expect(rowFor("a.txt")?.stage).toBe("embedding"),
         );
-        expect(store.ingests["a.txt"]?.chunkCount).toBe(5);
+        expect(rowFor("a.txt")?.chunkCount).toBe(5);
         // One row per filename, never a duplicate.
-        expect(Object.keys(store.ingests)).toEqual(["a.txt"]);
+        expect(rowFiles()).toEqual(["a.txt"]);
+    });
+});
+
+describe("ingest rows for jobs the server lost", () => {
+    beforeEach(() => {
+        window.localStorage.clear();
+        setActivePinia(createPinia());
+        current = useAppStore();
+        current.authStatus = "authed";
+        current.activeChatId = "c1";
+    });
+
+    it("marks the row failed instead of spinning forever", async () => {
+        const store = current!;
+        vi.mocked(api.uploadFiles).mockResolvedValue({
+            chat_id: "c1",
+            jobs: [{ job_id: "gone", status: "queued", file: "a.txt" }],
+        });
+        vi.mocked(api.ingestStream).mockImplementation(() => framesOf([]));
+        vi.mocked(api.ingestJobs).mockResolvedValue({
+            chat_id: "c1",
+            jobs: [],
+        });
+        vi.mocked(api.listChats).mockResolvedValue([
+            { chat_id: "c1", created_at: 1, sources: [] },
+        ]);
+
+        await store.upload([new File(["x"], "a.txt")]);
+
+        await vi.waitFor(() => expect(rowFor("a.txt")?.status).toBe("error"));
+        expect(rowFor("a.txt")?.error).toContain("no longer has");
+        store.dismissIngest("gone");
+        expect(store.ingests).toEqual({});
+    });
+});
+
+describe("upload placeholders", () => {
+    beforeEach(() => {
+        window.localStorage.clear();
+        setActivePinia(createPinia());
+        current = useAppStore();
+        current.authStatus = "authed";
+        current.activeChatId = "c1";
+        vi.mocked(api.listChats).mockResolvedValue([
+            { chat_id: "c1", created_at: 1, sources: [] },
+        ]);
+    });
+
+    it("shows a row per file while the upload is in flight", async () => {
+        const store = current!;
+        let respond!: (
+            value: Awaited<ReturnType<typeof api.uploadFiles>>,
+        ) => void;
+        vi.mocked(api.uploadFiles).mockImplementation(
+            () => new Promise((resolve) => (respond = resolve)),
+        );
+        vi.mocked(api.ingestStream).mockImplementation(() =>
+            framesOf([["done", { file: "a.txt" }]]),
+        );
+
+        const pending = store.upload([
+            new File(["x"], "a.txt"),
+            new File(["y"], "b.txt"),
+        ]);
+        expect(rowFiles().sort()).toEqual(["a.txt", "b.txt"]);
+        expect(rowFor("a.txt")?.stage).toBe("uploading");
+
+        respond({
+            chat_id: "c1",
+            jobs: [{ job_id: "j1", status: "queued", file: "a.txt" }],
+        });
+        await pending;
+        expect(
+            Object.keys(store.ingests).every(
+                (key) => !key.startsWith("upload-"),
+            ),
+        ).toBe(true);
+    });
+
+    it("drops the placeholders when the upload fails", async () => {
+        const store = current!;
+        vi.mocked(api.uploadFiles).mockRejectedValue(new Error("too big"));
+
+        await store.upload([new File(["x"], "a.txt")]);
+
+        expect(store.ingests).toEqual({});
+    });
+});
+
+describe("sidebar counts after an ingest", () => {
+    it("updates the chat's source count when a file finishes", async () => {
+        setActivePinia(createPinia());
+        current = useAppStore();
+        const store = current;
+        store.authStatus = "authed";
+        store.activeChatId = "c1";
+        store.chats = [{ chat_id: "c1", created_at: 1, sources: [] }];
+        vi.mocked(api.uploadFiles).mockResolvedValue({
+            chat_id: "c1",
+            jobs: [{ job_id: "j1", status: "queued", file: "a.txt" }],
+        });
+        vi.mocked(api.ingestStream).mockImplementation(() =>
+            framesOf([["done", { file: "a.txt", total_chunks: 1 }]]),
+        );
+        vi.mocked(api.listFiles).mockResolvedValue({
+            chat_id: "c1",
+            files: [
+                {
+                    source_id: "s1",
+                    filename: "a.txt",
+                    content_type: "text/plain",
+                    chat_id: "c1",
+                },
+            ],
+        });
+
+        await store.upload([new File(["x"], "a.txt")]);
+
+        await vi.waitFor(() => expect(store.chats[0].sources).toEqual(["s1"]));
+        expect(vi.mocked(api.listChats)).not.toHaveBeenCalled();
     });
 });

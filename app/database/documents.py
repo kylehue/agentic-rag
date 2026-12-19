@@ -21,9 +21,7 @@ class Document(Base):
     file_content_type = Column(
         String, nullable=False, doc="The file's MIME content type."
     )
-    file_filename = Column(
-        String, nullable=False, doc="The stored (renamed) filename."
-    )
+    file_filename = Column(String, nullable=False, doc="The stored (renamed) filename.")
     file_orig_filename = Column(
         String, nullable=False, doc="The filename the user uploaded."
     )
@@ -34,6 +32,13 @@ class Document(Base):
     )
     chat_id = Column(
         String,
+        index=True,
         nullable=True,
         doc="The chat this file was ingested into. Null for data predating chats.",
+    )
+    origin_source_id = Column(
+        String,
+        nullable=True,
+        index=True,
+        doc="The source id of the uploaded file this one descends from (its own id for an upload). Null for data stored before this column existed.",
     )

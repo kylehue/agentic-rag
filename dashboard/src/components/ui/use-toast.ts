@@ -35,19 +35,6 @@ export function toast(options: ToastOptions): number {
     return item.id;
 }
 
-export function dismissToast(id: number): void {
-    dismiss(id);
-}
-
-// Error toasts from the API client.
-export function toastError(options: { status: number; detail: string }): void {
-    toast({
-        title: "Error",
-        description: options.detail,
-        variant: "destructive",
-    });
-}
-
 export function useToast() {
     return {
         toasts: readonly(state.toasts),

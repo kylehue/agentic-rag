@@ -28,6 +28,12 @@ describe("markdown rendering", () => {
         expect(html).toContain("&lt;script&gt;");
     });
 
+    it("opens links in a new tab without an opener", () => {
+        const html = render("[docs](https://example.com)");
+        expect(html).toContain('target="_blank"');
+        expect(html).toContain('rel="noopener noreferrer"');
+    });
+
     it("turns bare urls into links", () => {
         const html = render("see https://example.com/x");
         expect(html).toContain('<a href="https://example.com/x"');
@@ -92,5 +98,16 @@ describe("citation badges", () => {
         expect(html).not.toContain("citation-badge");
         expect(html).not.toContain("#[1]");
         expect(html).toContain("the fact");
+    });
+});
+
+describe("hidden citations", () => {
+    it("leave no stray space before the punctuation", () => {
+        const html = renderMarkdown(
+            createMarkdownRenderer(),
+            "It was 24 kg #[1].",
+            true,
+        );
+        expect(html).toContain("It was 24 kg.");
     });
 });

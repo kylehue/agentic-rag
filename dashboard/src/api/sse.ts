@@ -21,10 +21,15 @@ export const NETWORK_STATUS = 0;
 export class SseDecoder {
     private pending = "";
     private lines: string[] = [];
+    // A chunk that ended on "\r" may be followed by the "\n" of the same
+    // CRLF in the next chunk; that "\n" must not count as a blank line.
+    private endedOnCR = false;
 
     // Consume one network chunk; return every complete frame it contains.
     push(chunk: string): RawSseFrame[] {
         const frames: RawSseFrame[] = [];
+        if (this.endedOnCR && chunk.startsWith("\n")) chunk = chunk.slice(1);
+        this.endedOnCR = false;
         const text = this.pending + chunk;
         this.pending = "";
         let start = 0;
@@ -36,10 +41,15 @@ export class SseDecoder {
                 continue;
             }
             const line = text.slice(start, index);
+            if (char === "\r" && index + 1 === text.length)
+                this.endedOnCR = true;
             index += char === "\r" && text[index + 1] === "\n" ? 2 : 1;
             start = index;
             if (line === "") {
-                if (this.lines.length > 0) frames.push(this.consume());
+                // A block with no data (say, a keepalive comment) dispatches
+                // nothing, as the SSE spec says.
+                const frame = this.lines.length > 0 ? this.consume() : null;
+                if (frame?.hasData) frames.push(frame.frame);
             } else {
                 this.lines.push(line);
             }
@@ -48,18 +58,17 @@ export class SseDecoder {
         return frames;
     }
 
-    // Decode whatever remains in the buffer once the stream closes.
+    // The stream closed. A frame that never got its terminating blank line
+    // was cut off mid-way, so it is dropped (as the SSE spec says) rather
+    // than delivered with partial data.
     flush(): RawSseFrame[] {
-        if (this.pending !== "") {
-            const line = this.pending;
-            this.pending = "";
-            if (line !== "") this.lines.push(line);
-        }
-        if (this.lines.length > 0) return [this.consume()];
+        this.pending = "";
+        this.lines = [];
+        this.endedOnCR = false;
         return [];
     }
 
-    private consume(): RawSseFrame {
+    private consume(): { frame: RawSseFrame; hasData: boolean } {
         const lines = this.lines;
         this.lines = [];
         let event = "";
@@ -76,7 +85,10 @@ export class SseDecoder {
             else if (field === "event") event = value;
             // `id`, `retry`, and unknown fields are ignored.
         }
-        return { event: event || "message", data: dataLines.join("\n") };
+        return {
+            frame: { event: event || "message", data: dataLines.join("\n") },
+            hasData: dataLines.length > 0,
+        };
     }
 }
 

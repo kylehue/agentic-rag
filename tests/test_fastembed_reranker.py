@@ -84,7 +84,12 @@ def test_rerank_fuses_text_and_image_rankings_with_rrf(monkeypatch):
     # c1 scores 1.0, c2 scores 3.0 (positional stub), so the cross-encoder
     # re-ranks the text as c2 > c1. The images keep the retrievers' order
     # (i1 > i2). RRF interleaves the two rankings by rank.
-    chunks = [make_chunk("doc1", "c1"), make_chunk("doc2", "c2"), make_image_chunk("i1"), make_image_chunk("i2")]
+    chunks = [
+        make_chunk("doc1", "c1"),
+        make_chunk("doc2", "c2"),
+        make_image_chunk("i1"),
+        make_image_chunk("i2"),
+    ]
 
     results = asyncio.run(reranker.rerank("q", chunks))
 

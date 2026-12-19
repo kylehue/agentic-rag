@@ -1,9 +1,9 @@
 import asyncio
 
+from fakes import FakeLLM, build_runtime, make_context
+
 from app.models.chunk import IngestedImageChunk, IngestedTextChunk
 from app.plugins.image import ImagePlugin
-
-from fakes import FakeLLM, build_runtime, make_context
 
 IMAGE_BYTES = b"\x89PNGfake-bytes"
 

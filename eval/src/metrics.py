@@ -42,9 +42,17 @@ def ndcg_at_k(retrieved: list[str], gold: set[str], k: int) -> float:
 
 # --- answer: SQuAD span metrics ---
 
+# The agent's citation markers (#[1], #[2], ...). They are not part of the
+# answer, and their digits would otherwise count as numbers in the answer.
+_CITATION_RE = re.compile(r"#\[\d+\]")
+
+
+def strip_citations(text: str) -> str:
+    return _CITATION_RE.sub(" ", text)
+
 
 def _normalize(text: str) -> str:
-    text = text.lower()
+    text = strip_citations(text).lower()
     text = re.sub(r"\s+", " ", text)
     text = re.sub(r"[^a-z0-9\s]", "", text)
     return text.strip()
@@ -103,10 +111,15 @@ def table_match(prediction: str, gold_answers: list[str]) -> float:
     """
     if not gold_answers:
         return 1.0
+    prediction = strip_citations(prediction)
     pred_nums = _numbers(prediction)
     pred_low = prediction.lower()
     for value in gold_answers:
         stripped = str(value).strip()
+        if not stripped:
+            # A NULL cell in the gold result: there's no text to look for, and
+            # its row is still checked through the row's other values.
+            continue
         try:
             if str(float(stripped.replace(",", ""))) in pred_nums:
                 continue

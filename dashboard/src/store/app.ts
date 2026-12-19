@@ -1,6 +1,6 @@
 import { computed, ref } from "vue";
 import { defineStore } from "pinia";
-import { ApiError, api } from "@/api/client";
+import { ApiError, api, setUnauthorizedHandler } from "@/api/client";
 import type {
     AnswerStreamPayload,
     ChatInfo,
@@ -8,6 +8,7 @@ import type {
     ChunkRefs,
     IngestChatPayload,
     ListFilesResponse,
+    ListIngestJobsResponse,
     StoredChunk,
     ToolCallPayload,
     ToolResultPayload,
@@ -21,10 +22,12 @@ import {
     applyTheme,
     nextTheme,
     readThemePref,
+    resolveDark,
     saveThemePref,
     type ThemePref,
 } from "@/lib/theme";
 import { safeGet, safeRemove, safeSet } from "@/lib/storage";
+import { titleFrom } from "@/lib/format";
 import { toast } from "@/components/ui/use-toast";
 
 export const PERSISTED = {
@@ -49,6 +52,8 @@ export interface AssistantTurn {
     citations: CitationEntry[] | null;
     streaming: boolean;
     failed: boolean;
+    // The user pressed Stop before the answer finished.
+    stopped?: boolean;
     error: string | null;
 }
 
@@ -64,7 +69,14 @@ export interface IngestRow {
     filename: string;
     jobId: string;
     status: "queued" | "running" | "done" | "error";
-    stage: "queued" | "processing" | "saving" | "embedding" | "done" | "failed";
+    stage:
+        | "uploading"
+        | "queued"
+        | "processing"
+        | "saving"
+        | "embedding"
+        | "done"
+        | "failed";
     pluginState: string | null;
     chunkCount: number | null;
     error: string | null;
@@ -84,6 +96,7 @@ export interface ConfirmState {
 }
 
 let nextTurnId = 1;
+let nextUploadId = 1;
 
 function newId(): number {
     return nextTurnId++;
@@ -181,11 +194,17 @@ export const useAppStore = defineStore("app", () => {
 
     // --- chunk cache (per origin source id) ---
     const chunkCache = ref<Record<string, ChunkCacheEntry>>({});
+    // In-flight chunk fetches, so concurrent callers share one request.
+    const chunkFetches = new Map<string, Promise<StoredChunk[] | null>>();
 
-    // --- transient ingest progress (per filename) ---
+    // --- transient ingest progress (per job id: two uploads can share a
+    // file name) ---
     const ingests = ref<Record<string, IngestRow>>({});
     const jobStreams = new Map<string, AbortController>();
-    let filesRefreshQueued = false;
+    // A file-list refresh is running; `filesRefreshAgain` asks it to run once
+    // more when it ends, so an ingest that finishes meanwhile isn't missed.
+    let filesRefreshing = false;
+    let filesRefreshAgain = false;
 
     // --- modals (app level) ---
     const citedChunk = ref<{
@@ -205,11 +224,16 @@ export const useAppStore = defineStore("app", () => {
         () => chats.value.find((c) => c.chat_id === activeChatId.value) ?? null,
     );
     const durableFileCount = computed(() => activeChatFiles.value.length);
-    const inFlightFileCount = computed(() => Object.keys(ingests.value).length);
+    // Failed ingests are listed but aren't files of the chat.
+    const inFlightFileCount = computed(
+        () =>
+            Object.values(ingests.value).filter((row) => row.status !== "error")
+                .length,
+    );
     const totalFileCount = computed(
         () => durableFileCount.value + inFlightFileCount.value,
     );
-    const isStreaming = computed(() => streaming.value);
+    const isDark = computed(() => resolveDark(theme.value));
 
     // Monotonic scroll counter: MessageList force-scrolls on each bump
     // (new question posted, history finished loading).
@@ -244,7 +268,8 @@ export const useAppStore = defineStore("app", () => {
             persistActiveChat(chatId);
         }
         if (!chats.value.some((c) => c.chat_id === chatId)) {
-            chats.value.push({
+            // Newest first, like the server's list.
+            chats.value.unshift({
                 chat_id: chatId,
                 created_at: Date.now() / 1000,
                 sources: [],
@@ -305,13 +330,25 @@ export const useAppStore = defineStore("app", () => {
         );
     }
 
-    async function ensureChunks(
+    function ensureChunks(
         originSourceId: string,
         chatId: string | null,
     ): Promise<StoredChunk[] | null> {
         const entry = chunkCache.value[originSourceId];
-        if (entry?.loaded) return entry.chunks;
-        if (entry?.loading) return null;
+        if (entry?.loaded) return Promise.resolve(entry.chunks);
+        const pending = chunkFetches.get(originSourceId);
+        if (pending) return pending;
+        const request = fetchChunks(originSourceId, chatId).finally(() =>
+            chunkFetches.delete(originSourceId),
+        );
+        chunkFetches.set(originSourceId, request);
+        return request;
+    }
+
+    async function fetchChunks(
+        originSourceId: string,
+        chatId: string | null,
+    ): Promise<StoredChunk[] | null> {
         chunkCache.value[originSourceId] = {
             chunks: null,
             loading: true,
@@ -371,7 +408,18 @@ export const useAppStore = defineStore("app", () => {
 
     // --- auth ---
 
+    // A 401 on any API call means the session expired or was revoked.
+    function onSessionLost(): void {
+        if (authStatus.value !== "authed") return;
+        clearAllLocalState();
+        toast({
+            title: "Signed out",
+            description: "Your session expired. Sign in again to continue.",
+        });
+    }
+
     async function init(): Promise<void> {
+        setUnauthorizedHandler(onSessionLost);
         setTheme(theme.value);
         try {
             const me = await api.me();
@@ -500,6 +548,7 @@ export const useAppStore = defineStore("app", () => {
     }
 
     function clearChunkCache(): void {
+        chunkFetches.clear();
         for (const key of Object.keys(chunkCache.value))
             delete chunkCache.value[key];
     }
@@ -525,7 +574,8 @@ export const useAppStore = defineStore("app", () => {
     }
 
     function newChat(): void {
-        if (streaming.value) return;
+        // Like switching chats: a partial answer in progress is dropped.
+        abortAnswerStream();
         activeChatId.value = null;
         persistActiveChat(null);
         messages.value = [];
@@ -620,7 +670,28 @@ export const useAppStore = defineStore("app", () => {
         if (action) await action();
     }
 
+    // Returns null on success, or the error detail.
+    async function renameChat(
+        chatId: string,
+        title: string,
+    ): Promise<string | null> {
+        try {
+            const renamed = await api.renameChat(chatId, title);
+            const chat = chats.value.find((c) => c.chat_id === chatId);
+            if (chat) chat.title = renamed.title;
+            return null;
+        } catch (error) {
+            return errorDetail(error);
+        }
+    }
+
     async function deleteChat(chatId: string): Promise<void> {
+        if (activeChatId.value === chatId) {
+            // Close the answer and ingest streams first; the server stops
+            // the chat's work as part of the delete.
+            abortAnswerStream();
+            abortJobStreams();
+        }
         try {
             await api.deleteChat(chatId);
         } catch (error) {
@@ -656,7 +727,7 @@ export const useAppStore = defineStore("app", () => {
     async function recoverDraft(): Promise<void> {
         const raw = safeGet(PERSISTED.draft);
         if (!raw) return;
-        let draft: { question: string; chatId: string | null } | null = null;
+        let draft: { question: string; chatId: string | null } | null;
         try {
             draft = JSON.parse(raw) as {
                 question: string;
@@ -722,8 +793,14 @@ export const useAppStore = defineStore("app", () => {
             } else {
                 clearDraft();
             }
-        } catch {
-            // cannot verify; keep the draft for the next load
+        } catch (error) {
+            // The chat is gone or not this user's: the draft can never be
+            // recovered. Otherwise keep it for the next load.
+            if (
+                error instanceof ApiError &&
+                (error.status === 403 || error.status === 404)
+            )
+                clearDraft();
         }
     }
 
@@ -737,7 +814,8 @@ export const useAppStore = defineStore("app", () => {
 
         // The stream has no replay: persist the in-flight question before
         // starting so a reload can re-offer it.
-        saveDraft(text, activeChatId.value);
+        const chatAtStart = activeChatId.value;
+        saveDraft(text, chatAtStart);
 
         // Raw conversation log (browser console): the question, then each
         // discrete frame exactly as the server sent it, no shaping. Token
@@ -765,6 +843,7 @@ export const useAppStore = defineStore("app", () => {
         // Read the turn back as its reactive proxy so identity checks and
         // mutations go through Vue (pushing a raw object yields a proxy on read).
         const live = messages.value[messages.value.length - 1] as AssistantTurn;
+        let gotAnswer = false;
 
         try {
             for await (const frame of api.answerStream(
@@ -780,15 +859,37 @@ export const useAppStore = defineStore("app", () => {
                 switch (frame.event) {
                     case "chat": {
                         const data = frame.data as IngestChatPayload;
-                        if (data?.chat_id) adoptChatId(data.chat_id);
+                        // Only adopt the chat if the user is still where they
+                        // asked (the "New chat" screen, or the same chat).
+                        if (
+                            data?.chat_id &&
+                            activeChatId.value === chatAtStart
+                        ) {
+                            adoptChatId(data.chat_id);
+                            // The server titles a chat after its first
+                            // question; show that without waiting.
+                            const chat = chats.value.find(
+                                (c) => c.chat_id === data.chat_id,
+                            );
+                            if (chat && !chat.title)
+                                chat.title = titleFrom(text);
+                        }
                         break;
                     }
                     case "answer_delta": {
-                        const data = frame.data as { content: string };
-                        live.answer =
-                            (live.answer ?? "") + (data.content ?? "");
-                        refreshCitations(live);
+                        const data = frame.data as { content?: unknown };
+                        if (typeof data?.content === "string")
+                            live.answer = (live.answer ?? "") + data.content;
                         break;
+                    }
+                    case "error": {
+                        const data = frame.data as { detail?: unknown };
+                        throw new ApiError(
+                            500,
+                            typeof data?.detail === "string" && data.detail
+                                ? data.detail
+                                : "The answer failed.",
+                        );
                     }
                     case "tool_call": {
                         const data = frame.data as ToolCallPayload;
@@ -815,10 +916,11 @@ export const useAppStore = defineStore("app", () => {
                     }
                     case "answer": {
                         const data = frame.data as AnswerStreamPayload;
+                        if (typeof data?.answer !== "string") break;
                         // The terminal frame overrides whatever was streamed.
                         live.answer = data.answer;
                         live.chunkRefs = data.chunk_refs ?? null;
-                        if (data.chat_id) adoptChatId(data.chat_id);
+                        gotAnswer = true;
                         await resolveCitationsAsync(live);
                         break;
                     }
@@ -827,12 +929,24 @@ export const useAppStore = defineStore("app", () => {
                 }
             }
             live.streaming = false;
+            if (controller.signal.aborted && stopping.value)
+                live.stopped = true;
+            if (
+                !gotAnswer &&
+                !controller.signal.aborted &&
+                messages.value.includes(live)
+            ) {
+                live.failed = true;
+                live.error =
+                    "The answer stream ended before an answer arrived.";
+            }
             clearDraft();
             await refreshChats();
         } catch (error) {
             live.streaming = false;
             if (controller.signal.aborted) {
                 // A user stop or chat switch: not a failure.
+                if (stopping.value) live.stopped = true;
                 clearDraft();
             } else {
                 live.failed = true;
@@ -849,6 +963,16 @@ export const useAppStore = defineStore("app", () => {
         }
     }
 
+    // Ask the last question again, replacing its failed or stopped answer.
+    async function retryLast(): Promise<void> {
+        if (streaming.value) return;
+        const last = messages.value[messages.value.length - 1];
+        const question = messages.value[messages.value.length - 2];
+        if (last?.kind !== "assistant" || question?.kind !== "user") return;
+        messages.value.splice(messages.value.length - 2, 2);
+        await ask(question.content);
+    }
+
     function abortAnswerStream(): void {
         if (answerController) {
             answerController.abort();
@@ -859,32 +983,63 @@ export const useAppStore = defineStore("app", () => {
     async function stop(): Promise<void> {
         if (!streaming.value || stopping.value) return;
         const chatId = activeChatId.value;
-        if (!chatId) return;
         stopping.value = true;
+        // Abort locally first: the closing stream must read as a stop, not a
+        // network failure. Then make sure the server stops the run (closing
+        // the stream usually does, but not before the first frame).
+        abortAnswerStream();
+        if (!chatId) return;
         try {
             await api.stopAnswer(chatId);
         } catch {
             // the run may have finished between the click and the call
         }
-        abortAnswerStream();
     }
 
     // --- sources / ingest ---
 
     async function upload(files: File[]): Promise<void> {
         if (files.length === 0) return;
+        const chatAtStart = activeChatId.value;
+        // Rows show up right away; the request can take a while (big files,
+        // or a chat whose models are still loading). They are swapped for
+        // the real job rows when the server answers.
+        const placeholders = files.map((file) => {
+            const id = `upload-${nextUploadId++}`;
+            ingests.value[id] = {
+                filename: file.name,
+                jobId: id,
+                status: "queued",
+                stage: "uploading",
+                pluginState: null,
+                chunkCount: null,
+                error: null,
+                progress: 2,
+            };
+            return id;
+        });
+        const dropPlaceholders = () => {
+            for (const id of placeholders) delete ingests.value[id];
+        };
         try {
-            const response = await api.uploadFiles(files, activeChatId.value);
-            const previousChat = activeChatId.value;
-            if (response.chat_id) adoptChatId(response.chat_id);
-            if (previousChat !== activeChatId.value) {
-                // a new chat was minted: load its durable context
+            const response = await api.uploadFiles(files, chatAtStart);
+            dropPlaceholders();
+            if (activeChatId.value !== chatAtStart) {
+                // The user moved to another chat while the files uploaded.
+                // The ingest runs on in its own chat; show it there later.
+                await refreshChats();
+                return;
+            }
+            const mintedChat =
+                response.chat_id && response.chat_id !== chatAtStart
+                    ? response.chat_id
+                    : null;
+            if (mintedChat) {
+                adoptChatId(mintedChat);
                 activeChatFiles.value = [];
-                const loaded = await api.listFiles(activeChatId.value);
-                activeChatFiles.value = loaded.files;
             }
             for (const job of response.jobs) {
-                ingests.value[job.file] = {
+                ingests.value[job.job_id] = {
                     filename: job.file,
                     jobId: job.job_id,
                     status: "queued",
@@ -899,8 +1054,12 @@ export const useAppStore = defineStore("app", () => {
                 // finished.
                 void attachJobStream(job.job_id, job.file);
             }
-            await refreshChats();
+            // No file-list or chat-list reload here: a new chat has no files
+            // but these, and each one adds itself (and updates the sidebar's
+            // count) when its ingest finishes. A reload racing that could
+            // overwrite newer data.
         } catch (error) {
+            dropPlaceholders();
             surfaceError(error);
         }
     }
@@ -931,25 +1090,52 @@ export const useAppStore = defineStore("app", () => {
         } catch (error) {
             // A navigation abort must not settle state; only surface real errors.
             if (!isAbortLike(error) && !controller.signal.aborted) {
-                surfaceError(error);
+                if (error instanceof ApiError && error.status === 404) {
+                    failRow(
+                        jobId,
+                        "The server no longer has this ingest (it may have restarted).",
+                    );
+                } else {
+                    surfaceError(error);
+                }
             }
         } finally {
             jobStreams.delete(jobId);
             // If the stream ended or dropped while the job's row is still
             // unsettled, reconcile against the jobs snapshot (authoritative),
             // re-attaching when the job is still running. One level deep to
-            // prevent a re-attach loop.
+            // prevent a re-attach loop; a job the server no longer has is
+            // marked failed by the reconcile.
             if (!controller.signal.aborted && !fromReconcile) {
                 void reconcileJob(jobId, filename);
             }
         }
     }
 
+    function isUnsettled(jobId: string): boolean {
+        const row = ingests.value[jobId];
+        return !!row && (row.status === "queued" || row.status === "running");
+    }
+
+    function failRow(jobId: string, message: string): void {
+        const row = ingests.value[jobId];
+        if (!row) return;
+        row.status = "error";
+        row.stage = "failed";
+        row.progress = 100;
+        row.error = message;
+    }
+
+    // Failed rows stay until dismissed.
+    function dismissIngest(jobId: string): void {
+        delete ingests.value[jobId];
+    }
+
     async function reconcileJob(
         jobId: string,
         filename: string,
     ): Promise<void> {
-        if (!ingests.value[filename]) return;
+        if (!isUnsettled(jobId)) return;
         const chatId = activeChatId.value;
         if (!chatId) return;
         let response: Awaited<ReturnType<typeof api.ingestJobs>>;
@@ -961,13 +1147,19 @@ export const useAppStore = defineStore("app", () => {
         }
         if (activeChatId.value !== chatId) return;
         const job = response.jobs.find((j) => j.job_id === jobId);
-        if (!job) return;
+        if (!job) {
+            failRow(
+                jobId,
+                `The server no longer has the ingest of ${filename}.`,
+            );
+            return;
+        }
         for (const event of job.events) {
             applyIngestEvent(job.job_id, job.file, event.name, event.payload);
         }
         if (
             (job.status === "queued" || job.status === "running") &&
-            ingests.value[filename]
+            isUnsettled(jobId)
         ) {
             void attachJobStream(job.job_id, job.file, true);
         }
@@ -1052,9 +1244,7 @@ export const useAppStore = defineStore("app", () => {
                 break;
             }
             case "done": {
-                const row = ingests.value[filename];
-                if (row) row.status = "done";
-                delete ingests.value[filename];
+                delete ingests.value[jobId];
                 void promoteFile();
                 break;
             }
@@ -1080,7 +1270,7 @@ export const useAppStore = defineStore("app", () => {
         filename: string,
         patch: Partial<IngestRow>,
     ): IngestRow {
-        const existing = ingests.value[filename];
+        const existing = ingests.value[jobId];
         if (existing) {
             Object.assign(existing, patch);
             return existing;
@@ -1096,25 +1286,34 @@ export const useAppStore = defineStore("app", () => {
             progress: 0,
             ...patch,
         };
-        ingests.value[filename] = row;
+        ingests.value[jobId] = row;
         return row;
     }
 
     // Completion promotes the file into the durable list; re-fetch the chat's
     // files so the two lists never show the same filename at once.
     async function promoteFile(): Promise<void> {
-        if (filesRefreshQueued) return;
-        const chatId = activeChatId.value;
-        if (!chatId) return;
-        filesRefreshQueued = true;
+        if (filesRefreshing) {
+            filesRefreshAgain = true;
+            return;
+        }
+        filesRefreshing = true;
         try {
-            const files = await api.listFiles(chatId);
-            if (activeChatId.value === chatId)
-                activeChatFiles.value = files.files;
+            do {
+                filesRefreshAgain = false;
+                const chatId = activeChatId.value;
+                if (!chatId) return;
+                const files = await api.listFiles(chatId);
+                if (activeChatId.value === chatId)
+                    activeChatFiles.value = files.files;
+                // Keep the sidebar's source count in step too.
+                const chat = chats.value.find((c) => c.chat_id === chatId);
+                if (chat) chat.sources = files.files.map((f) => f.source_id);
+            } while (filesRefreshAgain);
         } catch (error) {
             surfaceError(error);
         } finally {
-            filesRefreshQueued = false;
+            filesRefreshing = false;
         }
     }
 
@@ -1123,16 +1322,7 @@ export const useAppStore = defineStore("app", () => {
     async function recoverIngests(): Promise<void> {
         const chatId = activeChatId.value;
         if (!chatId) return;
-        let response: {
-            chat_id: string;
-            jobs: {
-                job_id: string;
-                status: string;
-                file: string;
-                created_at: number;
-                events: { name: string; payload: Record<string, unknown> }[];
-            }[];
-        };
+        let response: ListIngestJobsResponse;
         try {
             response = await api.ingestJobs(chatId);
         } catch (error) {
@@ -1235,7 +1425,7 @@ export const useAppStore = defineStore("app", () => {
         durableFileCount,
         inFlightFileCount,
         totalFileCount,
-        isStreaming,
+        isDark,
         scrollForce,
         // actions
         init,
@@ -1253,11 +1443,14 @@ export const useAppStore = defineStore("app", () => {
         cancelConfirm,
         executeConfirm,
         deleteChat,
+        renameChat,
         ask,
+        retryLast,
         stop,
         recoverDraft,
         consumeRecoveredDraft,
         upload,
+        dismissIngest,
         recoverIngests,
         deleteFile,
         ensureChunks,

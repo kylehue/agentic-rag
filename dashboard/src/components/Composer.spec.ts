@@ -125,3 +125,18 @@ describe("Composer", () => {
         expect(vi.mocked(api.stopAnswer)).toHaveBeenCalledWith("c1");
     });
 });
+
+describe("Composer input methods", () => {
+    it("does not send while an IME is composing", async () => {
+        setActivePinia(createPinia());
+        const store = useAppStore();
+        const ask = vi.spyOn(store, "ask").mockResolvedValue();
+        const wrapper = mount(Composer);
+        const input = wrapper.find('[data-testid="composer-input"]');
+        await input.setValue("こんに");
+        await input.trigger("keydown", { key: "Enter", isComposing: true });
+        expect(ask).not.toHaveBeenCalled();
+        await input.trigger("keydown", { key: "Enter" });
+        expect(ask).toHaveBeenCalledWith("こんに");
+    });
+});

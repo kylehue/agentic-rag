@@ -8,7 +8,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ValidationError
 
-from app.models.content import ContentPart, ImageContent
+# ImageContent is re-exported: it is one of the message content parts callers
+# build ChatMessages from.
+from app.models.content import ContentPart, ImageContent  # noqa: F401
 
 Role = Literal["system", "user", "assistant", "tool"]
 ReasoningLevel = Literal["none", "low", "medium", "high"]
@@ -26,6 +28,11 @@ class CompletionOptions:
     temperature: float | None = None
     max_output_tokens: int | None = None
     reasoning: ReasoningLevel | None = None
+
+
+# Set in a tool call's arguments when the model's argument JSON could not be
+# parsed; the agent then tells the model instead of calling the tool with {}.
+INVALID_ARGUMENTS_KEY = "__invalid_arguments__"
 
 
 class StructuredOutputError(Exception):
@@ -89,10 +96,13 @@ class RawDelta:
     A piece of text, one complete tool call, or both empty (a keep-alive).
     Tool calls are yielded whole: the provider assembles the streamed
     fragments (id, name, JSON argument pieces) before yielding them.
+    `finish_reason` is set once, normalized to "stop", "length" or
+    "tool_calls" where the provider says so.
     """
 
     text: str = ""
     tool_call: ToolCall | None = None
+    finish_reason: str | None = None
 
 
 def accumulate_result(deltas: Iterable[RawDelta]) -> RawResult:
@@ -102,7 +112,13 @@ def accumulate_result(deltas: Iterable[RawDelta]) -> RawResult:
     tool_calls = tuple(
         delta.tool_call for delta in parts if delta.tool_call is not None
     )
-    return RawResult(content=content, tool_calls=tool_calls)
+    finish_reason = next(
+        (delta.finish_reason for delta in reversed(parts) if delta.finish_reason),
+        None,
+    )
+    return RawResult(
+        content=content, tool_calls=tool_calls, finish_reason=finish_reason
+    )
 
 
 @dataclass(frozen=True)

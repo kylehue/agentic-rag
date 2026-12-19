@@ -2,13 +2,12 @@ import asyncio
 from dataclasses import replace
 
 import pytest
+from fakes import build_runtime, make_context
 
 from app.models.chunk import IngestedTextChunk, RetrievedTextChunk
 from app.plugin.base import Plugin
 from app.plugin.context import RetrievalContext
 from app.plugin.registry import PluginRegistry
-
-from fakes import build_runtime, make_context
 
 
 class NoopPlugin(Plugin):
@@ -159,7 +158,5 @@ def test_empty_registry_fans_out_to_nothing():
     context = make_context()
     parts = build_runtime(context, registry=registry)
 
-    assert (
-        asyncio.run(registry.ingestion_process(context, parts.runtime)) == []
-    )
+    assert asyncio.run(registry.ingestion_process(context, parts.runtime)) == []
     asyncio.run(registry.ingestion_started(context, parts.runtime))

@@ -5,13 +5,15 @@ CITE_PATTERN = re.compile(r"#\[(\d+)\]")
 
 
 class EvidenceIndex:
-    """A per-answer map from a small integer to a real chunk.
+    """A per-chat map from a small integer to a real chunk.
 
     Chunk-surfacing tools register the chunks they return and get back an
     integer to show the model (``[1]``, ``[2]``, ...); the service later
     resolves the integers the model actually cited back to real ids. The same
     chunk (by origin + chunk id) always maps to the same integer, so a chunk
-    the model sees twice carries one number.
+    the model sees twice carries one number. The index is saved with the
+    chat's thread (`to_dict` / `load`), so numbers from earlier turns stay
+    valid for the whole conversation.
     """
 
     def __init__(self) -> None:
@@ -22,7 +24,7 @@ class EvidenceIndex:
         key = (origin_source_id, chunk_id)
         if key in self._by_chunk:
             return self._by_chunk[key]
-        index = len(self._by_index) + 1
+        index = max(self._by_index, default=0) + 1
         self._by_chunk[key] = index
         self._by_index[index] = key
         return index
@@ -30,6 +32,20 @@ class EvidenceIndex:
     def get(self, index: int) -> tuple[str, str] | None:
         """The (origin_source_id, chunk_id) behind an index, or None."""
         return self._by_index.get(index)
+
+    def to_dict(self) -> dict[str, list[str]]:
+        """A JSON-safe copy, for the checkpointed thread state."""
+        return {str(index): list(key) for index, key in self._by_index.items()}
+
+    def load(self, data: dict[str, list[str]] | None) -> None:
+        """Restore what `to_dict` saved (entries already present win)."""
+        for raw_index, (origin_source_id, chunk_id) in (data or {}).items():
+            index = int(raw_index)
+            key = (origin_source_id, chunk_id)
+            if index in self._by_index or key in self._by_chunk:
+                continue
+            self._by_index[index] = key
+            self._by_chunk[key] = index
 
 
 def resolve_citations(

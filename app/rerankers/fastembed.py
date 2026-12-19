@@ -33,9 +33,7 @@ class FastReranker(Reranker):
         cache_dir: str | None = None,
     ) -> None:
         self._batch_size = batch_size
-        self._model = TextCrossEncoder(
-            model_name, cache_dir=cache_dir, lazy_load=False
-        )
+        self._model = TextCrossEncoder(model_name, cache_dir=cache_dir, lazy_load=False)
 
     async def rerank(
         self,
@@ -58,16 +56,18 @@ class FastReranker(Reranker):
         text_ranking: list[RetrievedChunk] = []
         if text_chunks:
             texts = [chunk.text for chunk in text_chunks]
-            scores = await asyncio.to_thread(_score, self._model, query, texts, self._batch_size)
+            scores = await asyncio.to_thread(
+                _score, self._model, query, texts, self._batch_size
+            )
             if len(scores) != len(text_chunks):
-                raise RuntimeError(
-                    "Reranker returned an unexpected number of scores"
-                )
+                raise RuntimeError("Reranker returned an unexpected number of scores")
             # The cross-encoder ranking, best to worst.
             text_ranking = [
                 chunk
                 for chunk, _ in sorted(
-                    zip(text_chunks, scores), key=lambda pair: pair[1], reverse=True
+                    zip(text_chunks, scores, strict=True),
+                    key=lambda pair: pair[1],
+                    reverse=True,
                 )
             ]
 

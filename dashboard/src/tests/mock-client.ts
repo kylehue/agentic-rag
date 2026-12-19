@@ -11,6 +11,9 @@ export interface MockApi {
     createChat: Mock;
     chatMessages: Mock;
     deleteChat: Mock;
+    renameChat: Mock;
+    getChatConfig: Mock;
+    updateChatConfig: Mock;
     uploadFiles: Mock;
     ingestJobs: Mock;
     ingestStream: Mock;
@@ -34,6 +37,9 @@ export function createMockApi(): MockApi {
         createChat: vi.fn(),
         chatMessages: vi.fn(),
         deleteChat: vi.fn(),
+        renameChat: vi.fn(),
+        getChatConfig: vi.fn(),
+        updateChatConfig: vi.fn(),
         uploadFiles: vi.fn(),
         ingestJobs: vi.fn(),
         ingestStream: vi.fn(),

@@ -87,11 +87,14 @@ class IngestionRuntime:
         content_type: str,
         file_bytes: bytes,
         description: str | None = None,
+        metadata: dict | None = None,
     ) -> IngestionFile:
         """Emit a file so it is ingested as a subprocess by the plugins that accept it.
 
         ``description`` is optional context about the emitted file; plugins
         handling it read it back as ``context.file.description``.
+        ``metadata`` is stamped on the chunks produced from it (see
+        ``IngestionFile.metadata``).
         """
         # The emitted file gets its own auto-generated source_id; its
         # lineage to this run is established by the service (parent_file).
@@ -100,6 +103,7 @@ class IngestionRuntime:
             content_type=content_type,
             file_bytes=file_bytes,
             description=description,
+            metadata=dict(metadata or {}),
         )
         self._emitted.append(emitted)
         await self._registry.file_emitted(emitted, self._context, self)

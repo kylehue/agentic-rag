@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import logging
 from dataclasses import dataclass
 from io import BytesIO
-import json
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,9 @@ from app.plugin.base import Plugin
 from app.plugin.context import IngestionContext
 from app.plugin.runtime import IngestionRuntime
 from app.utils.string import render_template
+from app.utils.tabular import read_csv_bytes
+
+logger = logging.getLogger(__name__)
 
 MAX_WORKBOOK_CONTEXT_CHARS = 30_000
 MAX_TABLE_CONTEXT_CHARS = 10_000
@@ -140,19 +144,17 @@ class TablePlugin(Plugin):
 
         extension = Path(context.file.filename).suffix.lower()
 
-        source = BytesIO(context.file.file_bytes)
-
         if extension == ".csv":
             return [
                 ExtractedTable(
-                    dataframe=pd.read_csv(source),
+                    dataframe=read_csv_bytes(context.file.file_bytes),
                     name=Path(context.file.filename).stem,
                 )
             ]
 
         if extension in {".xlsx", ".xls"}:
             sheets = pd.read_excel(
-                source,
+                BytesIO(context.file.file_bytes),
                 sheet_name=None,
             )
 
@@ -202,6 +204,11 @@ class TablePlugin(Plugin):
             )
 
         except Exception:
+            # The tables are still indexed with their sample data, so a flaky
+            # model doesn't fail the ingest; it should still be visible.
+            logger.warning(
+                "Workbook analysis failed; indexing without descriptions", exc_info=True
+            )
             return "", [self._empty_analysis() for _ in range(table_count)]
 
     @staticmethod

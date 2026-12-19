@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.api_schemas.chunk import RetrievedChunkSchema
 
@@ -10,8 +10,16 @@ class RagAnswerRequestSchema(BaseModel):
     the chat, not in the request.
     """
 
-    query: str
+    query: str = Field(min_length=1, max_length=8000)
     chat_id: str | None = None
+
+    @field_validator("query")
+    @classmethod
+    def _not_blank(cls, query: str) -> str:
+        query = query.strip()
+        if not query:
+            raise ValueError("the question can't be blank")
+        return query
 
 
 class RagAnswerSchema(BaseModel):

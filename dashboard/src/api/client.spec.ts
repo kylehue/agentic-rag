@@ -172,7 +172,9 @@ describe("answer stream wrapper", () => {
         );
         let error: unknown;
         try {
-            for await (const _frame of api.answerStream("q", null)) _frame;
+            for await (const _frame of api.answerStream("q", null)) {
+                // Drain the stream; only the error matters here.
+            }
         } catch (e) {
             error = e;
         }

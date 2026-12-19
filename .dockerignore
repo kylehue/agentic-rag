@@ -1,10 +1,12 @@
-venv/
-.venv
-.storage/
-.models/
-__pycache__
-*.pyc
-.git
-.gitignore
-.env
-dashboard/
+# Only app/ and requirements.txt go into the API image; the dashboard image
+# builds from dashboard/.
+*
+!app/
+!requirements.txt
+!Caddyfile
+!dashboard/
+dashboard/node_modules
+dashboard/dist
+dashboard/test-results
+dashboard/playwright-report
+**/__pycache__

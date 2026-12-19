@@ -45,9 +45,7 @@ class ImageVectorRetriever(Retriever):
             CHUNK_TABLE_NAME,
             lambda table: table.c.chunk_id.in_(chunk_ids),
         )
-        chunks_by_id = {
-            raw_chunk["chunk_id"]: raw_chunk for raw_chunk in raw_chunks
-        }
+        chunks_by_id = {raw_chunk["chunk_id"]: raw_chunk for raw_chunk in raw_chunks}
 
         results: list[RetrievedImageChunk] = []
         for vector_result in vector_results:

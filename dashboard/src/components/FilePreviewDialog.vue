@@ -35,8 +35,13 @@ function releaseUrl(): void {
     }
 }
 
+// Each load gets a ticket; a load that finishes after the dialog moved on
+// (closed, or opened on another file) drops its result.
+let loadTicket = 0;
+
 // The bytes load once per open; switching the target reloads them.
 async function load(sourceId: string): Promise<void> {
+    const ticket = ++loadTicket;
     releaseUrl();
     state.value = "loading";
     error.value = "";
@@ -45,13 +50,15 @@ async function load(sourceId: string): Promise<void> {
     textContent.value = "";
     textTruncated.value = false;
     try {
-        const [fileMetadata, blob] = await Promise.all([
-            api.getFile(sourceId),
-            api.fileBlob(sourceId),
-        ]);
-        if (store.filePreview?.sourceId !== sourceId) return;
+        const fileMetadata = await api.getFile(sourceId);
+        let blob = await api.fileBlob(fileMetadata);
+        if (ticket !== loadTicket || store.filePreview?.sourceId !== sourceId)
+            return;
         metadata.value = fileMetadata;
         blobSize.value = blob.size;
+        // Only a real PDF goes into the iframe, typed as one.
+        if (kind.value === "pdf")
+            blob = new Blob([blob], { type: "application/pdf" });
         objectUrl.value = URL.createObjectURL(blob);
         if (TEXT_KINDS.has(kind.value)) {
             const full = await blob.text();
@@ -60,7 +67,8 @@ async function load(sourceId: string): Promise<void> {
         }
         state.value = "ready";
     } catch (e) {
-        if (store.filePreview?.sourceId !== sourceId) return;
+        if (ticket !== loadTicket || store.filePreview?.sourceId !== sourceId)
+            return;
         state.value = "error";
         error.value = e instanceof Error ? e.message : "Preview failed";
     }
@@ -70,7 +78,10 @@ watch(
     () => store.filePreview?.sourceId,
     (sourceId, previous) => {
         if (sourceId && sourceId !== previous) void load(sourceId);
-        if (!sourceId) releaseUrl();
+        if (!sourceId) {
+            loadTicket++;
+            releaseUrl();
+        }
     },
     { immediate: true },
 );
@@ -158,7 +169,7 @@ onBeforeUnmount(releaseUrl);
 
             <div v-if="state === 'ready' && objectUrl" class="flex justify-end">
                 <a
-                    :href="objectUrl"
+                    :href="metadata ? api.fileLink(metadata, true) : objectUrl"
                     :download="metadata?.filename"
                     class="inline-flex items-center gap-1.5 text-xs text-primary underline underline-offset-2"
                     data-testid="preview-download"

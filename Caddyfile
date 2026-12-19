@@ -1,3 +1,30 @@
 {$CADDY_HOST} {
-    reverse_proxy api:8000
+	encode zstd gzip
+
+	# The API, under /api. Up to 20 files of 50 MB per upload (see
+	# MAX_UPLOAD_FILES / MAX_UPLOAD_BYTES); anything bigger is refused here,
+	# before the backend parses it.
+	handle_path /api/* {
+		request_body {
+			max_size 1GB
+		}
+		# Stream answers and ingest progress (server-sent events) as they come.
+		reverse_proxy api:8000 {
+			flush_interval -1
+		}
+	}
+
+	# The dashboard (a single-page app).
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		X-Frame-Options DENY
+		-Server
+	}
 }

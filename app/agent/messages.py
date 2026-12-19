@@ -55,7 +55,9 @@ def to_llm_messages(messages: Sequence[BaseMessage]) -> list[ChatMessage]:
             ) or {}
             tool_calls: list[ToolCall] = []
             for call in message.tool_calls or ():
-                call_id = call["id"] if call["id"] is not None else f"call_{uuid4().hex}"
+                call_id = (
+                    call["id"] if call["id"] is not None else f"call_{uuid4().hex}"
+                )
                 tool_calls.append(
                     ToolCall(
                         id=call_id,

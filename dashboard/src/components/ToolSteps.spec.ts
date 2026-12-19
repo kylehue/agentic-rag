@@ -15,6 +15,7 @@ describe("ToolSteps", () => {
                 steps: [
                     { name: "search_documents", arguments: args, result: null },
                 ],
+                streaming: true,
             },
         });
         expect(wrapper.find('[data-testid="tool-step-name"]').text()).toBe(
@@ -29,6 +30,18 @@ describe("ToolSteps", () => {
         ).toBe(false);
         // A pending step shows its spinner.
         expect(wrapper.find("svg.spin-icon").exists()).toBe(true);
+    });
+
+    it("stops spinning once the run is over", () => {
+        const wrapper = mount(ToolSteps, {
+            props: {
+                steps: [
+                    { name: "search_documents", arguments: {}, result: null },
+                ],
+                streaming: false,
+            },
+        });
+        expect(wrapper.find("svg.spin-icon").exists()).toBe(false);
     });
 
     it("expands a tool result on click", async () => {

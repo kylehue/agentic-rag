@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from app.database import DOCUMENT_METADATA_TABLE_NAME
+from app.database import CHATS_TABLE_NAME, DOCUMENT_METADATA_TABLE_NAME
 from app.errors.chat import ChatForbiddenError, ChatNotFoundError
 from app.services.chat import ChatService
 from app.store_sql.local import LocalSqlStorage
@@ -88,3 +88,19 @@ def test_list_chats_derives_sources_from_documents(tmp_path):
     # ...with their ingested origin sources.
     assert by_id[c1]["sources"] == ["s1", "s2"]
     assert by_id[c2]["sources"] == []
+
+
+def test_list_chats_is_newest_first(tmp_path):
+    service = make_service(tmp_path)
+    sql_storage = service._sql_storage
+    for chat_id, created_at in (("old", 100.0), ("new", 300.0), ("mid", 200.0)):
+        asyncio.run(
+            sql_storage.upsert(
+                CHATS_TABLE_NAME,
+                [{"chat_id": chat_id, "username": "alice", "created_at": created_at}],
+            )
+        )
+
+    chats = asyncio.run(service.list_chats("alice"))
+
+    assert [chat["chat_id"] for chat in chats] == ["new", "mid", "old"]

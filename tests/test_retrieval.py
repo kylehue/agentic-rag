@@ -2,6 +2,7 @@ import asyncio
 from dataclasses import replace
 
 import pytest
+from fakes import FakeLLM
 from pydantic import ValidationError
 
 from app.api_schemas.chunk import RetrievedChunkSchema
@@ -11,8 +12,6 @@ from app.plugin.registry import PluginRegistry
 from app.rerankers.base import Reranker
 from app.retrievers.base import Retriever
 from app.services.retrieval import RetrievalService
-
-from fakes import FakeLLM
 
 
 class FakeRetriever(Retriever):
@@ -39,9 +38,7 @@ class EnrichingPlugin(Plugin):
     async def on_retrieval_finalize(self, chunk, context, runtime):
         if chunk.plugin != self._name:
             return None
-        return replace(
-            chunk, text=f"{chunk.text} [enriched with {context.user_query}]"
-        )
+        return replace(chunk, text=f"{chunk.text} [enriched with {context.user_query}]")
 
 
 def make_chunk(plugin: str, chunk_id: str = "c1") -> RetrievedChunk:
@@ -105,7 +102,11 @@ class FakeReranker(Reranker):
 
 
 def test_retrieval_service_applies_the_reranker():
-    chunks = [make_chunk("text", "c1"), make_chunk("text", "c2"), make_chunk("text", "c3")]
+    chunks = [
+        make_chunk("text", "c1"),
+        make_chunk("text", "c2"),
+        make_chunk("text", "c3"),
+    ]
     reranker = FakeReranker()
     service = build_service(PluginRegistry(), FakeRetriever(chunks), reranker)
 
@@ -156,16 +157,31 @@ def test_retrieval_dedups_chunks_that_share_a_key():
     # null key. The retriever returns them best-first.
     chunks = [
         RetrievedTextChunk(
-            chunk_id="img-desc", source_id="s", origin_source_id="s",
-            plugin="text", text="the description", score=0.9, key="img",
+            chunk_id="img-desc",
+            source_id="s",
+            origin_source_id="s",
+            plugin="text",
+            text="the description",
+            score=0.9,
+            key="img",
         ),
         RetrievedTextChunk(
-            chunk_id="other", source_id="s2", origin_source_id="s2",
-            plugin="text", text="other", score=0.7, key=None,
+            chunk_id="other",
+            source_id="s2",
+            origin_source_id="s2",
+            plugin="text",
+            text="other",
+            score=0.7,
+            key=None,
         ),
         RetrievedTextChunk(
-            chunk_id="img-img", source_id="s", origin_source_id="s",
-            plugin="image", text="", score=0.5, key="img",
+            chunk_id="img-img",
+            source_id="s",
+            origin_source_id="s",
+            plugin="image",
+            text="",
+            score=0.5,
+            key="img",
         ),
     ]
     service = build_service(PluginRegistry(), FakeRetriever(chunks), top_k=5)
@@ -180,8 +196,13 @@ def test_retrieval_dedups_chunks_that_share_a_key():
 def test_retrieval_dedup_still_respects_top_k():
     chunks = [
         RetrievedTextChunk(
-            chunk_id=f"c{i}", source_id="s", origin_source_id="s",
-            plugin="text", text="t", score=1.0 - i * 0.1, key=f"k{i}",
+            chunk_id=f"c{i}",
+            source_id="s",
+            origin_source_id="s",
+            plugin="text",
+            text="t",
+            score=1.0 - i * 0.1,
+            key=f"k{i}",
         )
         for i in range(4)
     ]
@@ -320,3 +341,30 @@ def test_sparse_retriever_applies_the_where_condition_in_the_real_fts_search(
     assert [chunk.chunk_id for chunk in scoped] == ["c1"]
     assert {chunk.chat_id for chunk in scoped} == {"chat-a"}
     assert {chunk.chunk_id for chunk in unscoped} == {"c1", "c2"}
+
+
+def test_hybrid_survives_one_failing_leg():
+    from app.retrievers.hybrid import HybridRetriever
+
+    class Works(Retriever):
+        async def retrieve(self, user_query, where=None):
+            return [
+                RetrievedTextChunk(
+                    chunk_id="c",
+                    source_id="s",
+                    origin_source_id="s",
+                    plugin="text",
+                    score=1.0,
+                    text="t",
+                )
+            ]
+
+    class Breaks(Retriever):
+        async def retrieve(self, user_query, where=None):
+            raise RuntimeError("image model unavailable")
+
+    chunks = asyncio.run(HybridRetriever([Works(), Breaks()], top_k=5).retrieve("q"))
+    assert [c.chunk_id for c in chunks] == ["c"]
+
+    with pytest.raises(RuntimeError):
+        asyncio.run(HybridRetriever([Breaks(), Breaks()], top_k=5).retrieve("q"))

@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 from typing import Any
+
 from sqlalchemy import ColumnElement, Table
 
 ConditionBuilder = Callable[[Table], ColumnElement[bool]]
@@ -32,6 +33,16 @@ class SqlStorage(ABC):
     ) -> None:
         """Insert (or update) rows to a database table."""
 
+    async def upsert_batches(
+        self,
+        batches: Sequence[tuple[str, Sequence[dict[str, Any]], Sequence[str]]],
+    ) -> None:
+        """Upsert several (table, rows, conflict_columns) batches. Backends
+        that support it do this in one transaction (all or nothing); this
+        default runs them one after another."""
+        for table_name, rows, conflict_columns in batches:
+            await self.upsert(table_name, rows, conflict_columns)
+
     @abstractmethod
     async def get(
         self,
@@ -50,6 +61,16 @@ class SqlStorage(ABC):
         """Get rows matching the condition."""
 
     @abstractmethod
+    async def update(
+        self,
+        table_name: str,
+        values: dict[str, Any],
+        condition: ConditionBuilder,
+    ) -> int:
+        """Set `values` on the rows matching the condition. Returns how many
+        rows changed."""
+
+    @abstractmethod
     async def delete(
         self,
         table_name: str,
@@ -63,7 +84,10 @@ class SqlStorage(ABC):
         sql_query: str,
         limit: int | None,
     ) -> Sequence[dict[str, Any]]:
-        """Read-only query to a database table. Returns row results."""
+        """Run a SELECT on the application database. Returns row results.
+
+        Not a sandbox: never pass it SQL written by a model or a user (the
+        agent's SQL tools run on throw-away snapshots instead)."""
 
     @abstractmethod
     async def search(

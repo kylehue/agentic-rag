@@ -65,6 +65,40 @@ def test_tokens_and_passwords_are_stored_hashed(tmp_path):
 
     tokens = list(asyncio.run(sql_storage.get_all(AUTH_TOKENS_TABLE_NAME)))
     assert len(tokens) == 1
-    # The raw token is never stored, only its hash.
+    # The raw token is never stored, only its digest.
     assert tokens[0]["token_hash"] != token
+    assert token not in tokens[0]["token_hash"]
     assert asyncio.run(service.verify_token(token)) == "alice"
+
+
+def test_logout_revokes_the_session(tmp_path):
+    service, _ = make_service(tmp_path)
+    asyncio.run(service.register("alice", "wonderland"))
+    token = asyncio.run(service.login("alice", "wonderland"))
+    other = asyncio.run(service.login("alice", "wonderland"))
+
+    asyncio.run(service.logout(token))
+
+    assert asyncio.run(service.verify_token(token)) is None
+    assert asyncio.run(service.verify_token(other)) == "alice"
+    asyncio.run(service.logout("unknown"))  # no-op
+
+
+def test_sessions_expire(tmp_path):
+    sql_storage = LocalSqlStorage(storage_dir=tmp_path / "sql")
+    asyncio.run(sql_storage.create_tables())
+    service = AuthService(sql_storage=sql_storage, session_ttl_seconds=-1)
+    asyncio.run(service.register("alice", "wonderland"))
+    token = asyncio.run(service.login("alice", "wonderland"))
+
+    assert asyncio.run(service.verify_token(token)) is None
+    assert list(asyncio.run(sql_storage.get_all(AUTH_TOKENS_TABLE_NAME))) == []
+
+
+def test_passwords_longer_than_bcrypt_accepts_are_rejected(tmp_path):
+    service, _ = make_service(tmp_path)
+    with pytest.raises(ValueError):
+        asyncio.run(service.register("alice", "x" * 73))
+    # 72 bytes is fine.
+    asyncio.run(service.register("bob", "x" * 72))
+    assert asyncio.run(service.login("bob", "x" * 72))

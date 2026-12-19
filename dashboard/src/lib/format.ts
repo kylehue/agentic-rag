@@ -50,7 +50,7 @@ function extOf(filename: string): string {
 // Category from the content type, with a filename extension fallback.
 export function fileKind(contentType: string, filename: string): FileKind {
     const ct = (contentType || "").toLowerCase();
-    if (ct.includes("pdf")) return "pdf";
+    if (ct === "application/pdf") return "pdf";
     if (ct.startsWith("image/")) return "image";
     if (ct.includes("spreadsheet") || ct.includes("excel") || ct === "text/csv")
         return "spreadsheet";
@@ -69,15 +69,15 @@ export function fileKind(contentType: string, filename: string): FileKind {
 }
 
 // Today: the time; yesterday: "Yesterday"; under a week: "N d ago";
-// beyond that a short date. A future timestamp (clock skew) renders as
-// "Yesterday".
+// beyond that a short date. A future timestamp (the client and server
+// clocks disagree a little) counts as now.
 export function relativeDate(
     unixSeconds: number,
     now: Date = new Date(),
 ): string {
-    const then = new Date(unixSeconds * 1000);
+    let then = new Date(unixSeconds * 1000);
     if (Number.isNaN(then.getTime())) return "";
-    if (then.getTime() > now.getTime()) return "Yesterday";
+    if (then.getTime() > now.getTime()) then = now;
 
     const startOf = (d: Date) =>
         new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -97,6 +97,20 @@ export function relativeDate(
         day: "numeric",
         ...(sameYear ? {} : { year: "numeric" }),
     });
+}
+
+// A chat's display name: its title, or a short id until it has one.
+export function chatLabel(chat: {
+    chat_id: string;
+    title?: string | null;
+}): string {
+    return chat.title?.trim() || `Chat ${shortId(chat.chat_id)}`;
+}
+
+// Mirrors the server's normalize_title: one line, at most 80 characters.
+export function titleFrom(text: string): string {
+    const title = text.split(/\s+/).filter(Boolean).join(" ");
+    return title.length > 80 ? `${title.slice(0, 79).trimEnd()}…` : title;
 }
 
 // Zero-byte sizes render as an empty string on purpose; values under 10

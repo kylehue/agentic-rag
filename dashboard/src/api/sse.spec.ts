@@ -48,6 +48,15 @@ describe("SseDecoder", () => {
         expect(frames).toEqual([{ event: "x", data: '{"ok": true}' }]);
     });
 
+    it("dispatches nothing for a keepalive comment on its own", () => {
+        const decoder = new SseDecoder();
+        expect(decoder.push(": keepalive\n\n")).toEqual([]);
+        expect(decoder.push("event: x\n: ping\n\n")).toEqual([]);
+        expect(decoder.push("event: y\ndata:\n\n")).toEqual([
+            { event: "y", data: "" },
+        ]);
+    });
+
     it("decodes empty frames as no events", () => {
         const decoder = new SseDecoder();
         expect(decoder.push("\n\n\n")).toEqual([]);
@@ -65,13 +74,22 @@ describe("SseDecoder", () => {
         expect(frames).toEqual([{ event: "x", data: '{"y": 2}' }]);
     });
 
-    it("flushes the remainder of the buffer once the stream closes", () => {
+    it("drops a frame cut off when the stream closes", () => {
         const decoder = new SseDecoder();
-        expect(decoder.push('event: last\ndata: {"tail": true}\n')).toEqual([]);
-        expect(decoder.flush()).toEqual([
-            { event: "last", data: '{"tail": true}' },
-        ]);
+        expect(decoder.push('event: answer\ndata: {"answer": "par')).toEqual(
+            [],
+        );
         expect(decoder.flush()).toEqual([]);
+    });
+
+    it("handles a CRLF split across two chunks", () => {
+        const decoder = new SseDecoder();
+        expect(decoder.push("event: a\r\ndata: 1\r")).toEqual([]);
+        // The "\n" finishing the CRLF is not a blank line, so the frame is
+        // still open until the real blank line.
+        expect(decoder.push("\ndata: 2\r\n\r\n")).toEqual([
+            { event: "a", data: "1\n2" },
+        ]);
     });
 });
 

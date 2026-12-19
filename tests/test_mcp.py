@@ -1,13 +1,13 @@
 import asyncio
 
+from fakes import FakeLLM, build_rag_service
+
 from app.agent_tools import RAG_TOOLSET, EvidenceIndex, RunContext
 from app.agent_tools.mcp import build_mcp_toolsets
 from app.mcp import McpClient
 from app.mcp.models import ToolInfo
 from app.retrievers.base import Retriever
 from app.services.rag_agent import RagAgentService
-
-from fakes import FakeLLM, build_rag_service
 
 
 class NoopRetriever(Retriever):
@@ -83,7 +83,9 @@ def test_mcp_client_skips_unavailable_servers():
 
 def test_mcp_client_closes_a_server_that_fails_to_list_tools():
     good = FakeMcpServer("good", tools=[make_tool_info("web_search")])
-    bad = FakeMcpServer("bad", tools=[make_tool_info("x")], list_error=RuntimeError("boom"))
+    bad = FakeMcpServer(
+        "bad", tools=[make_tool_info("x")], list_error=RuntimeError("boom")
+    )
     client = McpClient([good, bad])
 
     asyncio.run(client.connect())
@@ -135,7 +137,7 @@ def test_build_mcp_toolsets_groups_tools_by_server_and_namespaces_them():
     # the RAG service and chat it is given.
     executor = tool.create_executor(
         rag_service=build_rag_service(FakeLLM("ok"), NoopRetriever()),
-            context=RunContext(chat_id=None, query="q", evidence=EvidenceIndex()),
+        context=RunContext(chat_id=None, query="q", evidence=EvidenceIndex()),
     )
 
     async def run() -> str:
@@ -155,6 +157,7 @@ def test_agent_merges_mcp_tools_on_initialize():
         rag_service=build_rag_service(FakeLLM("ok"), NoopRetriever()),
         tools=[RAG_TOOLSET],
         mcp_client=client,
+        max_tool_rounds=3,
     )
 
     # Before initialize, only the static RAG tools are present.

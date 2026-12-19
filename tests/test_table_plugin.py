@@ -3,11 +3,10 @@ import io
 import json
 
 import pandas as pd
+from fakes import FakeLLM, build_runtime, make_context
 
 from app.plugin.context import IngestionContext
 from app.plugin.registry import PluginRegistry
-
-from fakes import FakeLLM, build_runtime, make_context
 from app.plugins.table import TablePlugin
 
 CSV_BYTES = b"Region,Amount\nnorth,10\nsouth,20\neast,30\n"

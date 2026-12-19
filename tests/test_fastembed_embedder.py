@@ -22,9 +22,7 @@ class StubModel:
 
 def make_embedder(monkeypatch) -> tuple[FastEmbedder, StubModel]:
     stub = StubModel()
-    monkeypatch.setattr(
-        fastembed_module, "TextEmbedding", lambda *args, **kwargs: stub
-    )
+    monkeypatch.setattr(fastembed_module, "TextEmbedding", lambda *args, **kwargs: stub)
     return FastEmbedder(model_name="stub", batch_size=1), stub
 
 
@@ -70,9 +68,7 @@ def test_model_is_created_eagerly(monkeypatch):
         return StubModel()
 
     monkeypatch.setattr(fastembed_module, "TextEmbedding", factory)
-    embedder = FastEmbedder(
-        model_name="stub", batch_size=1, cache_dir="/tmp/models"
-    )
+    embedder = FastEmbedder(model_name="stub", batch_size=1, cache_dir="/tmp/models")
     # The model loads at construction (not on first use), into the cache dir.
     assert len(created) == 1
     assert created[0][0] == ("stub",)

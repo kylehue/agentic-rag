@@ -5,17 +5,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-
-from app.database import CHUNK_TABLE_NAME, DOCUMENT_METADATA_TABLE_NAME, Base
-from app.errors.document import InvalidDocumentError
-from app.models.chunk import IngestedTextChunk
-from app.plugin.base import Plugin
-from app.plugin.registry import PluginRegistry
-from app.plugins import text as text_module
-from app.services.ingestion import IngestionService
-from app.store_file.local import LocalFileStorage
-from app.store_sql.local import LocalSqlStorage
-
 from fakes import (
     FakeEmbedder,
     FakeImageEmbedder,
@@ -25,8 +14,18 @@ from fakes import (
     make_table_element,
     make_text_element,
 )
+
+from app.database import CHUNK_TABLE_NAME, DOCUMENT_METADATA_TABLE_NAME, Base
+from app.errors.document import InvalidDocumentError
+from app.models.chunk import IngestedTextChunk
+from app.plugin.base import Plugin
+from app.plugin.registry import PluginRegistry
+from app.plugins import text as text_module
 from app.plugins.table import TablePlugin
 from app.plugins.text import TextPlugin
+from app.services.ingestion import IngestionService
+from app.store_file.local import LocalFileStorage
+from app.store_sql.local import LocalSqlStorage
 
 ANALYSIS = {
     "workbook_description": "Regional sales figures.",
@@ -107,12 +106,13 @@ class PageMetadataPlugin(Plugin):
             filename="embedded.csv",
             content_type="text/csv",
             file_bytes=b"a,b\n1,2",
+            metadata={"source_page_number": 7, "color": "green"},
         )
         return [
             IngestedTextChunk(
                 plugin=self.name,
                 text="txt body",
-                metadata={"color": "red", "source_page_number": 7},
+                metadata={"color": "red", "source_page_number": 1},
             )
         ]
 
@@ -286,8 +286,11 @@ def test_csv_ingest_end_to_end(tmp_path):
     assert "origin_source_id" not in metadata
     assert "file_path" not in metadata
 
-    # No per-table data tables were created; only the ORM's system tables exist.
-    assert db_tables == set(Base.metadata.tables)
+    # No per-table data tables were created: only the ORM's tables and the
+    # chunk text's full-text index (an FTS5 table and its shadow tables).
+    fts_tables = {name for name in db_tables if name.startswith("__chunks___fts")}
+    assert "__chunks___fts" in fts_tables
+    assert db_tables - fts_tables == set(Base.metadata.tables)
 
     # The vector was added.
     assert vector_storage.added[0][0] == [chunks[0].chunk_id]
@@ -361,9 +364,7 @@ def test_text_ingest_emits_and_subprocesses_embedded_table(tmp_path):
     # Every file that went through ingestion is stored, exactly once: the
     # original upload (is_origin) and the emitted CSV (not is_origin).
     assert len(documents) == 2
-    original = next(
-        d for d in documents if d["file_orig_filename"] == "report.pdf"
-    )
+    original = next(d for d in documents if d["file_orig_filename"] == "report.pdf")
     emitted_doc = next(
         d for d in documents if d["file_orig_filename"] == "report_table_1.csv"
     )
@@ -595,9 +596,7 @@ def test_origin_propagates_through_emission_chain(tmp_path):
     assert not stored["step2.csv"]["is_origin"]
 
     row_by_level = {r["text"]: r for r in chunk_rows}
-    step0, step1, step2 = (
-        row_by_level[f"level {i}"]["source_id"] for i in range(3)
-    )
+    step0, step1, step2 = (row_by_level[f"level {i}"]["source_id"] for i in range(3))
 
     # Level 0 (top): no parent, origin is itself.
     assert step0 == "root-id"
@@ -673,15 +672,11 @@ class LifecycleObserverPlugin(Plugin):
         return False
 
     async def on_file_completed(self, chunks, context, runtime) -> None:
-        documents = await self._sql_storage.get_all(
-            DOCUMENT_METADATA_TABLE_NAME
-        )
+        documents = await self._sql_storage.get_all(DOCUMENT_METADATA_TABLE_NAME)
         self.file_completed.append((context, chunks, runtime, len(documents)))
 
     async def on_ingestion_completed(self, chunks, context, runtime) -> None:
-        documents = await self._sql_storage.get_all(
-            DOCUMENT_METADATA_TABLE_NAME
-        )
+        documents = await self._sql_storage.get_all(DOCUMENT_METADATA_TABLE_NAME)
         chunk_rows = await self._sql_storage.get_all(CHUNK_TABLE_NAME)
         self.ingestion_completed.append(
             (context, chunks, runtime, len(documents), len(chunk_rows))
@@ -765,10 +760,10 @@ def test_file_completed_per_file_and_ingestion_completed_once_at_the_end(tmp_pat
     assert final_rows == 2
 
 
-def test_lower_chunks_inherit_higher_chunk_metadata_with_own_keys_winning(tmp_path):
-    # A chunk inherits the merged metadata of the chunks above it in the
-    # emission tree. On a key collision, the chunk's own value wins, and the
-    # upper chunks are left unchanged.
+def test_emitted_file_metadata_reaches_its_chunks_with_own_keys_winning(tmp_path):
+    # An emitted file's metadata is stamped on its chunks; on a key
+    # collision, the chunk's own value wins. The parent's chunk metadata is
+    # not inherited (its page number says nothing about the emitted file).
     service, sql_storage, *_ = build_service(
         tmp_path,
         plugins=[PageMetadataPlugin(), CsvColorPlugin()],
@@ -792,13 +787,9 @@ def test_lower_chunks_inherit_higher_chunk_metadata_with_own_keys_winning(tmp_pa
     txt_chunk = next(c for c in chunks if c.plugin == "page-metadata")
     csv_chunk = next(c for c in chunks if c.plugin == "csv-color")
 
-    # Upper chunk: its own metadata, unchanged.
-    assert txt_chunk.metadata == {"color": "red", "source_page_number": 7}
-    # Lower chunk: inherits source_page_number; its own color wins the
-    # collision.
+    assert txt_chunk.metadata == {"color": "red", "source_page_number": 1}
     assert csv_chunk.metadata == {"color": "blue", "source_page_number": 7}
 
-    # The inheritance is persisted with the chunk record.
     row = next(r for r in chunk_rows if r["plugin"] == "csv-color")
     assert row["metadata"] == {"color": "blue", "source_page_number": 7}
 
@@ -844,3 +835,109 @@ def test_process_failure_saves_nothing(tmp_path):
         else []
     )
     assert written == []
+
+
+# --- commit atomicity, content types, blank chunks ---
+
+
+class _BoomEmbedder:
+    def __init__(self, error):
+        self._error = error
+
+    async def embed_text(self, texts):
+        raise self._error
+
+
+def test_embedding_failure_saves_nothing(tmp_path):
+    service, sql_storage, file_storage, vector_storage, _ = build_service(
+        tmp_path, plugins=[PageMetadataPlugin(), CsvColorPlugin()]
+    )
+    service._text_embedder = _BoomEmbedder(RuntimeError("embedding OOM"))
+
+    async def flow():
+        await sql_storage.create_tables()
+        with pytest.raises(RuntimeError):
+            await service.ingest(
+                make_ingestion_file(
+                    file_bytes=b"txt", filename="report.txt", content_type="text/plain"
+                )
+            )
+        documents = await sql_storage.get_all(DOCUMENT_METADATA_TABLE_NAME)
+        chunks = await sql_storage.get_all(CHUNK_TABLE_NAME)
+        await sql_storage.close()
+        return documents, chunks
+
+    documents, chunks = asyncio.run(flow())
+    assert documents == [] and chunks == []
+    assert not any((tmp_path / "file").rglob("*.*"))
+
+
+def test_a_failed_sql_write_removes_files_and_vectors(tmp_path):
+    service, sql_storage, file_storage, vector_storage, _ = build_service(
+        tmp_path, plugins=[PageMetadataPlugin(), CsvColorPlugin()]
+    )
+
+    async def failing_upsert_batches(batches):
+        raise RuntimeError("database is locked")
+
+    async def flow():
+        await sql_storage.create_tables()
+        sql_storage.upsert_batches = failing_upsert_batches
+        with pytest.raises(RuntimeError):
+            await service.ingest(
+                make_ingestion_file(
+                    file_bytes=b"txt", filename="report.txt", content_type="text/plain"
+                )
+            )
+        await sql_storage.close()
+
+    asyncio.run(flow())
+    assert not any((tmp_path / "file").rglob("*.*"))
+    # Every vector that was added was deleted again.
+    added = {chunk_id for ids, _, _ in vector_storage.added for chunk_id in ids}
+    deleted = {chunk_id for ids in vector_storage.deleted for chunk_id in ids}
+    assert added and added <= deleted
+
+
+class _BlankChunkPlugin(Plugin):
+    @property
+    def name(self) -> str:
+        return "blank"
+
+    def accepts(self, context) -> bool:
+        return context.file.filename.endswith(".md")
+
+    async def on_ingestion_process(self, context, runtime) -> list:
+        return [
+            IngestedTextChunk(plugin=self.name, text="   "),
+            IngestedTextChunk(plugin=self.name, text="real text"),
+        ]
+
+
+def test_blank_chunks_are_dropped_and_missing_types_are_guessed(tmp_path):
+    service, sql_storage, *_ = build_service(tmp_path, plugins=[_BlankChunkPlugin()])
+
+    async def flow():
+        await sql_storage.create_tables()
+        chunks = await service.ingest(
+            make_ingestion_file(
+                file_bytes=b"# hi", filename="notes.md", content_type=""
+            )
+        )
+        documents = await sql_storage.get_all(DOCUMENT_METADATA_TABLE_NAME)
+        await sql_storage.close()
+        return chunks, documents
+
+    chunks, documents = asyncio.run(flow())
+    assert [c.text for c in chunks] == ["real text"]
+    assert documents[0]["file_content_type"] == "text/markdown"
+
+
+def test_guess_content_type():
+    from app.utils.files import guess_content_type
+
+    assert guess_content_type("notes.md", "application/octet-stream") == "text/markdown"
+    assert guess_content_type("a.pdf", "") == "application/pdf"
+    assert guess_content_type("a.csv", None) == "text/csv"
+    assert guess_content_type("a.bin", "") == "application/octet-stream"
+    assert guess_content_type("a.txt", "text/plain; charset=utf-8") == "text/plain"

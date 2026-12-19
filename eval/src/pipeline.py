@@ -1,8 +1,8 @@
 """Compose the RAG pipeline for evaluation, isolated from the app.
 
-Reuses the same pipeline classes and configured models that ``app/container.py`` wires up, but with its own storage under ``eval/data/work`` and a couple of deliberate, documented simplifications so the run stays self-contained:
+Reuses the same pipeline classes and configured models that ``app/core/container.py`` wires up, but with its own storage under ``eval/data/work`` and a couple of deliberate, documented simplifications so the run stays self-contained:
 
-- No MCP servers (the container's Parallel web-search tool is disabled).
+- No MCP servers.
 - The image retrieval leg and image plugin are dropped: the eval corpus (SQuAD passages + Spider tables) has no images, so that leg would always be empty and only costs the CLIP model loads.
 - Its own checkpoint dir for the agent, so app state is never touched.
 
@@ -15,12 +15,13 @@ import asyncio
 import json
 from pathlib import Path
 
+import chromadb
+
 from app.agent_tools import RAG_TOOLSET
 from app.core.config import settings
 from app.embedders.base import ImageEmbedder
 from app.embedders.fastembed import FastEmbedder
 from app.llm.openai import OpenAIProvider
-from app.models.content import ImageContent
 from app.plugins.table import TablePlugin
 from app.plugins.text import TextPlugin
 from app.rerankers.fastembed import FastReranker
@@ -32,8 +33,7 @@ from app.services.rag_agent import RagAgentService
 from app.store_file.local import LocalFileStorage
 from app.store_sql.local import LocalSqlStorage
 from app.store_vector.local import LocalVectorStorage
-
-from eval.src.corpus import CORPUS_SQUAD_DIR, CORPUS_SPIDER_DIR
+from eval.src.corpus import CORPUS_SPIDER_DIR, CORPUS_SQUAD_DIR
 
 WORK_DIR = Path(__file__).resolve().parents[1] / "data" / "work"
 MAPPING_PATH = WORK_DIR / "mapping.json"
@@ -74,12 +74,12 @@ class Pipeline:
     def __init__(self) -> None:
         file_storage = LocalFileStorage(storage_dir=WORK_DIR / "file")
         sql_storage = LocalSqlStorage(storage_dir=WORK_DIR / "sql")
-        text_vector = LocalVectorStorage(
-            storage_dir=WORK_DIR / "vector", collection_name="eval_text"
-        )
-        image_vector = LocalVectorStorage(
-            storage_dir=WORK_DIR / "vector", collection_name="eval_image"
-        )
+        # One Chroma client for both collections: two clients on the same
+        # directory don't see each other's writes.
+        (WORK_DIR / "vector").mkdir(parents=True, exist_ok=True)
+        chroma = chromadb.PersistentClient(path=str(WORK_DIR / "vector"))
+        text_vector = LocalVectorStorage(collection_name="eval_text", client=chroma)
+        image_vector = LocalVectorStorage(collection_name="eval_image", client=chroma)
 
         llm = OpenAIProvider(
             api_key=settings.OPENAI_API_KEY,
@@ -218,8 +218,7 @@ class Pipeline:
         and must survive across questions, so this deletes only the
         checkpointer's thread, not the whole chat (which would wipe the
         corpus). Each question is then answered with a fresh conversation."""
-        checkpointer = await self._agent._ensure_checkpointer()
-        await checkpointer.adelete_thread(chat_id)
+        await self._agent.clear_history(chat_id)
 
     async def close(self) -> None:
         await self._agent.close()

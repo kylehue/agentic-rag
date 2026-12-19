@@ -26,9 +26,10 @@ export function resolveDark(pref: ThemePref): boolean {
     return systemDark();
 }
 
-// The header button toggles between light and dark; it never selects system.
+// The header button flips what is on screen (so with "system" on a dark OS,
+// the first click goes to light); it never selects system.
 export function nextTheme(pref: ThemePref): ThemePref {
-    return pref === "light" ? "dark" : "light";
+    return resolveDark(pref) ? "light" : "dark";
 }
 
 let mediaListener: ((event: MediaQueryListEvent) => void) | null = null;

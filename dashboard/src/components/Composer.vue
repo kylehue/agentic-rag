@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Send, Square } from "@lucide/vue";
-import { computed, nextTick, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useAppStore } from "@/store/app";
 import Button from "./ui/button.vue";
 
@@ -25,18 +25,30 @@ function autoGrow(): void {
 
 function submit(): void {
     const question = text.value.trim();
-    if (!question || store.isStreaming) return;
+    if (!question || store.streaming) return;
     text.value = "";
     nextTick(autoGrow);
     void store.ask(question);
 }
 
 function onKeydown(event: KeyboardEvent): void {
+    // Enter while an input method is composing (Japanese, Chinese, ...)
+    // confirms the candidate; it must not send the half-typed question.
+    if (event.isComposing || event.keyCode === 229) return;
     if (event.key === "Enter" && !event.shiftKey) {
         event.preventDefault();
         submit();
     }
 }
+
+// The next question can be typed while an answer streams; focus comes back
+// when it ends.
+watch(
+    () => store.streaming,
+    (streaming) => {
+        if (!streaming) nextTick(() => textareaRef.value?.focus());
+    },
+);
 
 onMounted(() => {
     // A recovered draft pre-fills the composer.
@@ -59,13 +71,13 @@ onMounted(() => {
                         data-testid="composer-input"
                         rows="1"
                         :placeholder="placeholder"
-                        :disabled="store.isStreaming"
+                        aria-label="Question"
                         class="scrollbar-thin max-h-40 min-h-8 flex-1 resize-none bg-transparent py-1 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
                         @input="autoGrow"
                         @keydown="onKeydown"
                     />
                     <Button
-                        v-if="!store.isStreaming"
+                        v-if="!store.streaming"
                         data-testid="composer-send"
                         size="icon"
                         :disabled="!text.trim()"

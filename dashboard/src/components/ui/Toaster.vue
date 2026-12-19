@@ -11,7 +11,7 @@ import {
 } from "./toast";
 import { useToast } from "./use-toast";
 
-const { toasts } = useToast();
+const { toasts, dismiss } = useToast();
 
 const items = computed(() =>
     toasts.map((t) => ({
@@ -26,12 +26,14 @@ const items = computed(() =>
 <template>
     <ToastProvider :max="20">
         <template v-for="item of items" :key="item.id">
+            <!-- Closed (by timeout or the X) means gone from the list too. -->
             <Toast
                 :class="
                     item.destructive
                         ? 'border-destructive/50 bg-destructive/10 text-destructive'
                         : ''
                 "
+                @update:open="(open: boolean) => !open && dismiss(item.id)"
             >
                 <div class="flex w-full items-start gap-3">
                     <X

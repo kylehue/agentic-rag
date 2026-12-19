@@ -1,0 +1,8 @@
+# Formatting-only commits, skipped by `git blame` (GitHub reads this file;
+# locally: git config blame.ignoreRevsFile .git-blame-ignore-revs).
+
+# style: format Python with Black
+8be0b1fb1b101580bc812cae95f15cf03aea8d16
+
+# style(dashboard): format with Prettier
+9c6d4fa0b80519e326e2a30e0b31aa390713e11a

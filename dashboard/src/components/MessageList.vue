@@ -15,11 +15,23 @@ const stickToBottom = ref(true);
 
 const NEAR_BOTTOM = 48;
 
+// Anything that grows the bottom of the list: a new turn, more answer text,
+// or new agent activity.
 const signature = computed(() => {
     const last = store.messages[store.messages.length - 1];
-    const lastLength =
-        last && last.kind === "assistant" ? (last.answer?.length ?? 0) : 0;
-    return `${store.messages.length}:${lastLength}:${store.streaming}`;
+    if (!last || last.kind !== "assistant")
+        return `${store.messages.length}:${store.streaming}`;
+    const results = last.toolSteps.filter(
+        (step) => step.result !== null,
+    ).length;
+    return [
+        store.messages.length,
+        last.answer?.length ?? 0,
+        last.toolSteps.length,
+        results,
+        last.citations?.length ?? 0,
+        store.streaming,
+    ].join(":");
 });
 
 function onScroll(): void {
@@ -29,12 +41,14 @@ function onScroll(): void {
         el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM;
 }
 
+// Watchers run before Vue updates the DOM, so wait for the render first;
+// scrolling straight away would use the old height.
 async function scrollDown(force: boolean): Promise<void> {
+    if (force) stickToBottom.value = true;
+    await nextTick();
     const el = scrollRef.value;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
-    if (force) stickToBottom.value = true;
-    await nextTick();
 }
 
 watch(signature, () => {
@@ -99,10 +113,14 @@ onMounted(() => {
                 </div>
                 <h2 class="text-base font-medium">Ask your documents</h2>
                 <p class="max-w-xs text-sm text-muted-foreground">
-                    Upload files in the sources panel, then ask a question about
-                    them.
+                    {{
+                        store.totalFileCount > 0
+                            ? "Your files are in. Ask a question about them below."
+                            : "Upload files in the sources panel, then ask a question about them."
+                    }}
                 </p>
                 <Button
+                    v-if="store.totalFileCount === 0"
                     variant="outline"
                     size="sm"
                     data-testid="add-files"

@@ -1,10 +1,14 @@
+import asyncio
+
 from app.agent_tools.base import AgentTool
 from app.agent_tools.common import (
+    MAX_SQL_ROWS,
     SOURCE_ID_PARAMETER,
+    SqlQueryError,
     object_schema,
-    read_source_tables,
+    parse_source_tables,
     resolve_table_document,
-    run_table_sql,
+    run_readonly_sql,
     table_chunks_for_source,
 )
 
@@ -25,8 +29,9 @@ class PerformSqlToDocumentTool(AgentTool):
             "sheet for a workbook. Each table is named by its table_name; quote "
             "a table or column name in double quotes if it contains spaces or "
             "is a reserved word. Add a LIMIT so the query fetches only the rows "
-            "the answer actually needs, to avoid wasting tokens; omit the "
-            "LIMIT only when you need every row of the result."
+            "the answer actually needs, to avoid wasting tokens. At most "
+            f"{MAX_SQL_ROWS} rows are returned; aggregate in SQL instead of "
+            "fetching raw rows."
         )
 
     @property
@@ -55,19 +60,27 @@ class PerformSqlToDocumentTool(AgentTool):
         async def execute(arguments: dict) -> str:
             source_id = str(arguments.get("source_id", ""))
             sql = str(arguments.get("sql_query", ""))
-            document = await resolve_table_document(sql_storage, source_id, context.chat_id)
-            dataframes = await read_source_tables(file_storage, document)
+            document = await resolve_table_document(
+                sql_storage, source_id, context.chat_id
+            )
+            raw = await file_storage.read_bytes(document["file_path"])
+            # Parsing the file and running the query are CPU-bound; a worker
+            # thread keeps them from stalling every other request.
+            dataframes = await asyncio.to_thread(parse_source_tables, document, raw)
 
             # Register the source's table chunk(s) as citable evidence, so the
             # answer can cite the data it computed over. A table already seen
             # via search reuses its number (deduped by origin + chunk id). Each
             # loaded table is labeled with the number the model cites it by.
-            chunks = await table_chunks_for_source(sql_storage, source_id, context.chat_id)
+            chunks = await table_chunks_for_source(
+                sql_storage, source_id, context.chat_id
+            )
             by_name = {
                 (chunk.get("metadata") or {}).get("table_name"): chunk
                 for chunk in chunks
             }
             labels = []
+            markers: list[str] = []
             for table_name in dataframes:
                 chunk = by_name.get(table_name)
                 if chunk is None:
@@ -76,9 +89,32 @@ class PerformSqlToDocumentTool(AgentTool):
                 index = context.evidence.register(
                     chunk.get("origin_source_id") or source_id, chunk["chunk_id"]
                 )
+                markers.append(f"#[{index}]")
                 labels.append(f"{table_name} (#[{index}])")
 
-            result = run_table_sql(dataframes, sql)
-            return f"Tables: {', '.join(labels)}\n\n{result.to_csv(index=False).rstrip()}"
+            try:
+                result, truncated = await asyncio.to_thread(
+                    run_readonly_sql, dataframes, sql
+                )
+            except SqlQueryError as exc:
+                return f"Error: {exc}"
+            body = result.to_csv(index=False).rstrip()
+            note = (
+                f"\n\n(showing the first {MAX_SQL_ROWS} rows; add a LIMIT or aggregate)"
+                if truncated
+                else ""
+            )
+            # Models tend to cite retrieved text but not values they computed;
+            # saying it here, next to the result, gets them cited.
+            cite = (
+                f"\n\nCite numbers taken from this result with {' '.join(markers)}."
+                if markers
+                else ""
+            )
+            # Naming the file lets the model notice it queried the wrong one.
+            filename = document.get("file_orig_filename") or ""
+            return (
+                f"File: {filename}. Tables: {', '.join(labels)}\n\n{body}{note}{cite}"
+            )
 
         return execute

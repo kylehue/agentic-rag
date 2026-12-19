@@ -19,6 +19,7 @@ class Chunk(Base):
     )
     source_id = Column(
         String,
+        index=True,
         nullable=False,
         doc="The source id of the file this chunk was produced from. For the upload's own chunks it equals origin_source_id; for chunks carved out of an emitted file (a table or image) it is that emitted file's own source id.",
     )
@@ -29,6 +30,7 @@ class Chunk(Base):
     )
     origin_source_id = Column(
         String,
+        index=True,
         nullable=False,
         doc="The source id of the top-level file the user uploaded. The same for every chunk in that file's tree, so it is the citation key.",
     )
@@ -46,6 +48,7 @@ class Chunk(Base):
     )
     chat_id = Column(
         String,
+        index=True,
         nullable=True,
         doc="The chat this chunk was ingested into. Null for data predating chats.",
     )

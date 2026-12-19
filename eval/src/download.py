@@ -46,22 +46,25 @@ def _hub_download(repo: str, path: str) -> Path:
 
 
 def ensure_raw() -> dict[str, Path]:
+    """The raw dataset files, downloaded only when not already on disk (so a
+    run with the files present works offline)."""
     RAW_DIR.mkdir(parents=True, exist_ok=True)
-    squad = _to_raw(
-        _hub_download(*SQUAD_VALIDATION), RAW_DIR / "squad_validation.parquet"
-    )
-    spider = _to_raw(
-        _hub_download(*SPIDER_VALIDATION), RAW_DIR / "spider_validation.parquet"
-    )
-    return {"squad": squad, "spider": spider}
+    return {
+        "squad": _ensure(SQUAD_VALIDATION, RAW_DIR / "squad_validation.parquet"),
+        "spider": _ensure(SPIDER_VALIDATION, RAW_DIR / "spider_validation.parquet"),
+    }
+
+
+def _ensure(source: tuple[str, str], dest: Path) -> Path:
+    if dest.exists() and not dest.is_symlink():
+        return dest
+    return _to_raw(_hub_download(*source), dest)
 
 
 def _to_raw(downloaded: Path, dest: Path) -> Path:
     """Land the file at `dest` as real bytes (the download may be a symlink
     into the HF cache, which would break once moved)."""
-    if dest.exists() and dest.resolve() != downloaded.resolve():
-        return dest
-    if dest.resolve() == downloaded.resolve():
+    if dest.exists() and dest.resolve() == downloaded.resolve():
         return dest
     shutil.copyfile(downloaded, dest)
     return dest

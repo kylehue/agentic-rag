@@ -1,0 +1,25 @@
+# Tool settings only: dependencies live in requirements*.txt.
+
+[tool.black]
+target-version = ["py311"]
+
+[tool.ruff]
+target-version = "py311"
+extend-exclude = ["eval/data", ".models", ".storage", "dashboard"]
+
+[tool.ruff.lint]
+select = [
+    "E",  # pycodestyle errors
+    "W",  # pycodestyle warnings
+    "F",  # pyflakes
+    "I",  # import sorting
+    "B",  # bugbear
+    "UP", # pyupgrade
+]
+ignore = [
+    "E501", # line length is Black's job
+    "B008", # FastAPI's Depends(...) defaults are the intended pattern
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app", "eval"]

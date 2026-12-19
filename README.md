@@ -430,7 +430,16 @@ pip install -r requirements-dev.txt
 python -m pytest tests
 ```
 
-The dashboard has its own unit tests (`npm test` in `dashboard/`) and Playwright end-to-end tests (`npm run e2e`, which need the backend running). CI runs the backend tests and the dashboard's type check, build and unit tests on every push.
+The dashboard has its own unit tests (`npm test` in `dashboard/`) and Playwright end-to-end tests (`npm run e2e`, which need the backend running).
+
+Style and lint checks:
+
+```bash
+ruff check app tests eval run.py && black --check app tests eval run.py
+cd dashboard && npm run lint && npm run format:check
+```
+
+`ruff check --fix`, `black .` and `npm run format` fix most of what they report. CI (`.github/workflows/ci.yml`) runs all of these, plus the backend tests and the dashboard's type check, build and unit tests, on pushes to `main` and on pull requests.
 
 It exercises the auth and chat services (against real local SQLite), the plugin lifecycle and the built-in plugins, the ingestion and retrieval pipelines end to end (real local storage with stubbed external calls), chat-scoped retrieval and tools, the LLM strategies, and the RAG agent (tools, the tool-calling loop, streaming, citation parsing, and chat continuity/resume on a checkpointer) with scripted fake LLMs.
 

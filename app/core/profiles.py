@@ -128,9 +128,7 @@ class ProfileRegistry:
         self._evict_idle()
         return profile
 
-    async def apply(
-        self, chat_id: str, update: PipelineConfigUpdate
-    ) -> Profile:
+    async def apply(self, chat_id: str, update: PipelineConfigUpdate) -> Profile:
         """Apply a client-supplied config change to the chat.
 
         Validates new endpoint URLs and the embedder lock (changing the text
@@ -199,7 +197,9 @@ class ProfileRegistry:
                 except Exception:  # the collection may not exist
                     pass
 
-            await delete_chat_records(backbone.sql_storage, backbone.file_storage, chat_id)
+            await delete_chat_records(
+                backbone.sql_storage, backbone.file_storage, chat_id
+            )
             await backbone.checkpointer.adelete_thread(chat_id)
             await self._sql.delete(
                 CHAT_CONFIGS_TABLE_NAME,
@@ -215,7 +215,9 @@ class ProfileRegistry:
             try:
                 await profile.dispose(drop_collections=False)
             except Exception:
-                logger.warning("Disposing the profile of %s failed", chat_id, exc_info=True)
+                logger.warning(
+                    "Disposing the profile of %s failed", chat_id, exc_info=True
+                )
         self._profiles.clear()
 
     # --- lifecycle helpers ---

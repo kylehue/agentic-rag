@@ -89,9 +89,7 @@ def test_ask_uses_a_tool_then_answers():
     # The first LLM call was made with the tool spec; the tool result was
     # fed back before the final call.
     assert [spec.name for spec in llm.tools[0]] == ["search_documents"]
-    assert any(
-        "found: garden plan" in str(message.content) for message in llm.calls[1]
-    )
+    assert any("found: garden plan" in str(message.content) for message in llm.calls[1])
 
 
 def test_thought_signature_round_trips_to_the_next_turn():
@@ -141,14 +139,20 @@ def test_ask_answers_without_tools_when_none_are_requested():
 def test_ask_executes_several_tool_rounds():
     calls: list = []
     llm = FakeLLM(
-        tool_call_response("validate_chunk_as_structured_data", {"source_id": "tbl-src"}),
-        tool_call_response("perform_sql_to_document", {"source_id": "tbl-src", "sql_query": "SELECT 1"}),
+        tool_call_response(
+            "validate_chunk_as_structured_data", {"source_id": "tbl-src"}
+        ),
+        tool_call_response(
+            "perform_sql_to_document", {"source_id": "tbl-src", "sql_query": "SELECT 1"}
+        ),
         RawResult(content="The total is 35."),
     )
     agent = make_agent(
         llm,
         [
-            make_tool("validate_chunk_as_structured_data", "columns: region, amount", calls),
+            make_tool(
+                "validate_chunk_as_structured_data", "columns: region, amount", calls
+            ),
             make_tool("perform_sql_to_document", "total is 35", calls),
         ],
     )
@@ -168,8 +172,16 @@ def test_ask_runs_a_round_of_parallel_tool_calls_at_once():
         RawResult(
             content="",
             tool_calls=(
-                ToolCall(id="c1", name="validate_chunk_as_structured_data", arguments={"source_id": "tbl-src"}),
-                ToolCall(id="c2", name="perform_sql_to_document_records", arguments={"sql": "SELECT 1"}),
+                ToolCall(
+                    id="c1",
+                    name="validate_chunk_as_structured_data",
+                    arguments={"source_id": "tbl-src"},
+                ),
+                ToolCall(
+                    id="c2",
+                    name="perform_sql_to_document_records",
+                    arguments={"sql": "SELECT 1"},
+                ),
             ),
         ),
         RawResult(content="Done."),
@@ -177,7 +189,9 @@ def test_ask_runs_a_round_of_parallel_tool_calls_at_once():
     agent = make_agent(
         llm,
         [
-            make_tool("validate_chunk_as_structured_data", "columns: region, amount", calls),
+            make_tool(
+                "validate_chunk_as_structured_data", "columns: region, amount", calls
+            ),
             make_tool("perform_sql_to_document_records", "no records", calls),
         ],
     )
@@ -487,9 +501,7 @@ def test_ask_reports_only_the_cited_chunks():
 
     assert result.query == "what?"
     assert result.answer == "Grounded answer. #[2]"
-    assert result.chunk_refs == {
-        "#[2]": {"chunk_id": "c2", "origin_source_id": "s1"}
-    }
+    assert result.chunk_refs == {"#[2]": {"chunk_id": "c2", "origin_source_id": "s1"}}
 
 
 def test_ask_without_citations_reports_no_chunk_refs():
@@ -828,8 +840,16 @@ def test_ask_stream_parallel_calls_yield_every_step_in_order():
         RawResult(
             content="",
             tool_calls=(
-                ToolCall(id="c1", name="validate_chunk_as_structured_data", arguments={"source_id": "tbl-src"}),
-                ToolCall(id="c2", name="perform_sql_to_document_records", arguments={"sql": "SELECT 1"}),
+                ToolCall(
+                    id="c1",
+                    name="validate_chunk_as_structured_data",
+                    arguments={"source_id": "tbl-src"},
+                ),
+                ToolCall(
+                    id="c2",
+                    name="perform_sql_to_document_records",
+                    arguments={"sql": "SELECT 1"},
+                ),
             ),
         ),
         RawResult(content="Done."),
@@ -849,7 +869,10 @@ def test_ask_stream_parallel_calls_yield_every_step_in_order():
     assert items[:5] == [
         StreamEvent(
             "tool_call",
-            {"name": "validate_chunk_as_structured_data", "arguments": {"source_id": "tbl-src"}},
+            {
+                "name": "validate_chunk_as_structured_data",
+                "arguments": {"source_id": "tbl-src"},
+            },
         ),
         StreamEvent(
             "tool_call",
@@ -860,7 +883,10 @@ def test_ask_stream_parallel_calls_yield_every_step_in_order():
         ),
         StreamEvent(
             "tool_result",
-            {"name": "validate_chunk_as_structured_data", "content": "columns: region, amount"},
+            {
+                "name": "validate_chunk_as_structured_data",
+                "content": "columns: region, amount",
+            },
         ),
         StreamEvent(
             "tool_result",

@@ -5,7 +5,6 @@ from app.database import CHATS_TABLE_NAME, DOCUMENT_METADATA_TABLE_NAME
 from app.errors.chat import ChatForbiddenError, ChatNotFoundError
 from app.store_sql.base import SqlStorage
 
-
 MAX_TITLE_LENGTH = 80
 
 

@@ -97,7 +97,9 @@ def test_chat_passes_tools_to_the_api_and_returns_the_calls():
     llm = FakeLLM(
         RawResult(
             content="",
-            tool_calls=(ToolCall(id="c1", name="search", arguments={"query": "garden"}),),
+            tool_calls=(
+                ToolCall(id="c1", name="search", arguments={"query": "garden"}),
+            ),
         )
     )
 
@@ -259,7 +261,9 @@ def test_openai_options_none_is_a_noop():
 def test_openai_reasoning_none_omits_effort():
     kwargs: dict = {}
 
-    OpenAIProvider._apply_options(kwargs, CompletionOptions(reasoning="none", temperature=0.5))
+    OpenAIProvider._apply_options(
+        kwargs, CompletionOptions(reasoning="none", temperature=0.5)
+    )
 
     assert kwargs == {"temperature": 0.5}
 
@@ -290,7 +294,9 @@ def test_gemini_options_none_is_a_noop():
 def test_gemini_reasoning_none_omits_thinking():
     config = types.GenerateContentConfig()
 
-    GeminiProvider._apply_options(config, CompletionOptions(reasoning="none", temperature=0.1))
+    GeminiProvider._apply_options(
+        config, CompletionOptions(reasoning="none", temperature=0.1)
+    )
 
     assert config.temperature == 0.1
     assert config.thinking_config is None

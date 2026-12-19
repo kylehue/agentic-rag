@@ -57,9 +57,7 @@ class ClipImageEmbedder(ImageEmbedder):
             )
         return embeddings
 
-    async def embed_images(
-        self, images: Sequence[ImageContent]
-    ) -> list[list[float]]:
+    async def embed_images(self, images: Sequence[ImageContent]) -> list[list[float]]:
         if not images:
             return []
 

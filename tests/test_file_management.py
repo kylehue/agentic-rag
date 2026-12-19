@@ -228,16 +228,26 @@ def test_delete_file_removes_the_whole_emission_tree(tmp_path):
         chunk_rows = await sql_storage.get_all(CHUNKS)
         doc_rows = await sql_storage.get_all(DOCUMENTS)
         await sql_storage.close()
-        return deleted, chunk_rows, doc_rows, (
+        return (
+            deleted,
+            chunk_rows,
+            doc_rows,
+            (
+                path_origin1,
+                path_child1,
+                path_origin2,
+            ),
+        )
+
+    (
+        deleted,
+        chunk_rows,
+        doc_rows,
+        (
             path_origin1,
             path_child1,
             path_origin2,
-        )
-
-    deleted, chunk_rows, doc_rows, (
-        path_origin1,
-        path_child1,
-        path_origin2,
+        ),
     ) = asyncio.run(flow())
 
     # Two files removed: the origin and its emitted child.
@@ -302,10 +312,14 @@ def test_delete_chat_removes_everything_in_the_chat(tmp_path):
         await sql_storage.close()
         return chunk_rows, doc_rows, (path_origin1, path_child1, path_origin2)
 
-    chunk_rows, doc_rows, (
-        path_origin1,
-        path_child1,
-        path_origin2,
+    (
+        chunk_rows,
+        doc_rows,
+        (
+            path_origin1,
+            path_child1,
+            path_origin2,
+        ),
     ) = asyncio.run(flow())
 
     # chat-1's chunks and documents are gone; chat-2's remain.

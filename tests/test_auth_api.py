@@ -21,7 +21,9 @@ def run_app(tmp_path, scenario, **settings_overrides):
         app = create_app(backbone=backbone, build_profile=builder)
         async with app.router.lifespan_context(app):
             transport = ASGITransport(app=app)
-            async with AsyncClient(transport=transport, base_url="http://test") as client:
+            async with AsyncClient(
+                transport=transport, base_url="http://test"
+            ) as client:
                 await scenario(client)
 
     asyncio.run(run())
@@ -38,7 +40,9 @@ def test_register_validates_username_and_password(tmp_path):
         ):
             r = await client.post("/auth/register", json=body)
             assert r.status_code == 422, (body, r.text)
-        r = await client.post("/auth/register", json={"username": "alice", "password": "long-enough"})
+        r = await client.post(
+            "/auth/register", json={"username": "alice", "password": "long-enough"}
+        )
         assert r.status_code == 201, r.text
 
     run_app(tmp_path, scenario)
@@ -46,7 +50,9 @@ def test_register_validates_username_and_password(tmp_path):
 
 def test_registration_can_be_disabled(tmp_path):
     async def scenario(client):
-        r = await client.post("/auth/register", json={"username": "alice", "password": "long-enough"})
+        r = await client.post(
+            "/auth/register", json={"username": "alice", "password": "long-enough"}
+        )
         assert r.status_code == 403
 
     run_app(tmp_path, scenario, REGISTRATION_ENABLED=False)
@@ -54,8 +60,12 @@ def test_registration_can_be_disabled(tmp_path):
 
 def test_logout_revokes_the_cookie_token(tmp_path):
     async def scenario(client):
-        await client.post("/auth/register", json={"username": "alice", "password": "long-enough"})
-        r = await client.post("/auth/login", json={"username": "alice", "password": "long-enough"})
+        await client.post(
+            "/auth/register", json={"username": "alice", "password": "long-enough"}
+        )
+        r = await client.post(
+            "/auth/login", json={"username": "alice", "password": "long-enough"}
+        )
         assert r.status_code == 200
         token = client.cookies.get("auth_token")
         assert "Max-Age" in r.headers["set-cookie"]
@@ -70,15 +80,25 @@ def test_logout_revokes_the_cookie_token(tmp_path):
 
 def test_repeated_failed_logins_are_throttled(tmp_path):
     async def scenario(client):
-        await client.post("/auth/register", json={"username": "alice", "password": "long-enough"})
+        await client.post(
+            "/auth/register", json={"username": "alice", "password": "long-enough"}
+        )
         for _ in range(5):
-            r = await client.post("/auth/login", json={"username": "alice", "password": "wrong-password"})
+            r = await client.post(
+                "/auth/login", json={"username": "alice", "password": "wrong-password"}
+            )
             assert r.status_code == 401
-        r = await client.post("/auth/login", json={"username": "alice", "password": "long-enough"})
+        r = await client.post(
+            "/auth/login", json={"username": "alice", "password": "long-enough"}
+        )
         assert r.status_code == 429
         # Another account from the same client is unaffected.
-        await client.post("/auth/register", json={"username": "bob", "password": "long-enough"})
-        r = await client.post("/auth/login", json={"username": "bob", "password": "long-enough"})
+        await client.post(
+            "/auth/register", json={"username": "bob", "password": "long-enough"}
+        )
+        r = await client.post(
+            "/auth/login", json={"username": "bob", "password": "long-enough"}
+        )
         assert r.status_code == 200
 
     run_app(tmp_path, scenario)
@@ -86,9 +106,16 @@ def test_repeated_failed_logins_are_throttled(tmp_path):
 
 def test_cors_only_allows_configured_origins(tmp_path):
     async def scenario(client):
-        allowed = await client.get("/health/", headers={"Origin": "http://localhost:5173"})
-        assert allowed.headers.get("access-control-allow-origin") == "http://localhost:5173"
-        other = await client.get("/health/", headers={"Origin": "http://localhost:6666"})
+        allowed = await client.get(
+            "/health/", headers={"Origin": "http://localhost:5173"}
+        )
+        assert (
+            allowed.headers.get("access-control-allow-origin")
+            == "http://localhost:5173"
+        )
+        other = await client.get(
+            "/health/", headers={"Origin": "http://localhost:6666"}
+        )
         assert "access-control-allow-origin" not in other.headers
 
     run_app(tmp_path, scenario)

@@ -163,21 +163,30 @@ def build_tools(tmp_path, *, retriever_chunks=None, chat_id=None):
             "doc-src", "report.txt", "text/plain", b"The quarterly report body."
         )
         await store_chunk(
-            "text-chunk", "doc-src", "text", "The quarterly report body.",
+            "text-chunk",
+            "doc-src",
+            "text",
+            "The quarterly report body.",
             {"source_page_number": 1},
         )
 
         # A directly ingested csv table.
         await store_document("tbl-src", "sales.csv", "text/csv", SALES_CSV)
         await store_chunk(
-            "sales-chunk", "tbl-src", "table", "Table: sales ...",
+            "sales-chunk",
+            "tbl-src",
+            "table",
+            "Table: sales ...",
             table_metadata("sales", SALES_SCHEMA, 2),
         )
 
         # A big csv table (more rows than the result cap).
         await store_document("big-src", "big.csv", "text/csv", BIG_CSV)
         await store_chunk(
-            "big-chunk", "big-src", "table", "Table: big ...",
+            "big-chunk",
+            "big-src",
+            "table",
+            "Table: big ...",
             table_metadata("big", [{"name": "n", "type": "INTEGER"}], 6),
         )
 
@@ -186,16 +195,23 @@ def build_tools(tmp_path, *, retriever_chunks=None, chat_id=None):
 
         # A real two-sheet workbook (one source, several tables).
         await store_document(
-            "wb-src", "book.xlsx",
+            "wb-src",
+            "book.xlsx",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             make_workbook_bytes(),
         )
         await store_chunk(
-            "sheet-a-chunk", "wb-src", "table", "Table: Sheet A ...",
+            "sheet-a-chunk",
+            "wb-src",
+            "table",
+            "Table: Sheet A ...",
             table_metadata("Sheet A", SALES_SCHEMA, 2),
         )
         await store_chunk(
-            "sheet-b-chunk", "wb-src", "table", "Table: Sheet B ...",
+            "sheet-b-chunk",
+            "wb-src",
+            "table",
+            "Table: Sheet B ...",
             table_metadata("Sheet B", COUNTRY_SCHEMA, 2),
         )
 
@@ -205,24 +221,40 @@ def build_tools(tmp_path, *, retriever_chunks=None, chat_id=None):
             "pdf-src", "report.pdf", "application/pdf", b"fake-pdf-bytes"
         )
         await store_chunk(
-            "pdf-text-chunk", "pdf-src", "text", "The report body.",
+            "pdf-text-chunk",
+            "pdf-src",
+            "text",
+            "The report body.",
             {"source_page_number": 2},
         )
         await store_document(
-            "emb-1", "report_table_1.csv", "text/csv", EMBEDDED_SALES_CSV,
+            "emb-1",
+            "report_table_1.csv",
+            "text/csv",
+            EMBEDDED_SALES_CSV,
             is_origin=False,
         )
         await store_chunk(
-            "emb-1-chunk", "emb-1", "table", "Table: report_table_1 ...",
+            "emb-1-chunk",
+            "emb-1",
+            "table",
+            "Table: report_table_1 ...",
             table_metadata("report_table_1", SALES_SCHEMA, 2),
-            origin_source_id="pdf-src", parent_source_id="pdf-src",
+            origin_source_id="pdf-src",
+            parent_source_id="pdf-src",
         )
         await store_document(
-            "emb-2", "report_table_2.csv", "text/csv", EMBEDDED_UNITS_CSV,
+            "emb-2",
+            "report_table_2.csv",
+            "text/csv",
+            EMBEDDED_UNITS_CSV,
             is_origin=False,
         )
         await store_chunk(
-            "emb-2-chunk", "emb-2", "table", "Table: report_table_2 ...",
+            "emb-2-chunk",
+            "emb-2",
+            "table",
+            "Table: report_table_2 ...",
             table_metadata(
                 "report_table_2",
                 [
@@ -231,7 +263,8 @@ def build_tools(tmp_path, *, retriever_chunks=None, chat_id=None):
                 ],
                 2,
             ),
-            origin_source_id="pdf-src", parent_source_id="pdf-src",
+            origin_source_id="pdf-src",
+            parent_source_id="pdf-src",
         )
 
         await sql_storage.close()
@@ -287,7 +320,9 @@ def test_search_documents_returns_chunk_ids_and_text(tmp_path):
         "second evidence" in output
     )
     # The results end by naming the markers to cite them with.
-    assert output.endswith("Cite what you take from these results with their markers (#[1] #[2]).")
+    assert output.endswith(
+        "Cite what you take from these results with their markers (#[1] #[2])."
+    )
     # A table result says it's only a sample and points at SQL.
     assert "show only a sample of the table's rows" in output
 
@@ -435,7 +470,9 @@ def test_perform_sql_cannot_write_files(tmp_path):
         "PRAGMA table_info(sales)",
         "DROP TABLE sales",
     ):
-        output = execute(tools, "perform_sql_to_document", source_id="tbl-src", sql_query=sql)
+        output = execute(
+            tools, "perform_sql_to_document", source_id="tbl-src", sql_query=sql
+        )
         assert "only read-only SELECT queries are allowed" in output, (sql, output)
 
     assert not target.exists()
@@ -566,7 +603,9 @@ def test_records_only_sees_the_current_chat(tmp_path):
     # The users and session tables don't exist in the snapshot.
     for table in ("__users__", "__auth_tokens__", "__chat_configs__"):
         output = execute(
-            tools, "perform_sql_to_document_records", sql=f"SELECT * FROM {table} LIMIT 5"
+            tools,
+            "perform_sql_to_document_records",
+            sql=f"SELECT * FROM {table} LIMIT 5",
         )
         assert output.startswith("Error: no such table"), output
 
@@ -599,8 +638,16 @@ class NoRows:
         if table_name != DOCUMENT_METADATA_TABLE_NAME:
             return []
         return [
-            {"source_id": "img-1", "file_orig_filename": "diagram.png", "file_content_type": "image/png"},
-            {"source_id": "doc-1", "file_orig_filename": "notes.txt", "file_content_type": "text/plain"},
+            {
+                "source_id": "img-1",
+                "file_orig_filename": "diagram.png",
+                "file_content_type": "image/png",
+            },
+            {
+                "source_id": "doc-1",
+                "file_orig_filename": "notes.txt",
+                "file_content_type": "text/plain",
+            },
         ]
 
 
@@ -641,9 +688,7 @@ def test_view_images_reports_missing_images(monkeypatch):
     context = RunContext(chat_id="c", query="q", evidence=EvidenceIndex())
 
     executor = ViewImagesTool().create_executor(rag, context)
-    output = asyncio.run(
-        executor({"source_ids": ["s1"], "reason": "describe it"})
-    )
+    output = asyncio.run(executor({"source_ids": ["s1"], "reason": "describe it"}))
 
     assert "image not found" in output
     # The model is told which images the chat does have.
@@ -665,7 +710,10 @@ def test_a_wrong_source_error_lists_the_chats_tables(tmp_path):
 
     # Another chat's (or a made-up) source id reads the same as an unknown one.
     output = execute(
-        tools, "perform_sql_to_document", source_id="no-such-source", sql_query="SELECT 1"
+        tools,
+        "perform_sql_to_document",
+        source_id="no-such-source",
+        sql_query="SELECT 1",
     )
     assert "Unknown source 'no-such-source'. Table sources in this chat:" in output
 
@@ -675,8 +723,12 @@ def test_search_results_name_their_files(tmp_path):
         tmp_path,
         retriever_chunks=[
             RetrievedTextChunk(
-                chunk_id="emb-1-chunk", source_id="emb-1", origin_source_id="pdf-src",
-                plugin="table", text="Table: report_table_1", score=1.0,
+                chunk_id="emb-1-chunk",
+                source_id="emb-1",
+                origin_source_id="pdf-src",
+                plugin="table",
+                text="Table: report_table_1",
+                score=1.0,
             )
         ],
     )
@@ -699,9 +751,18 @@ def test_view_images_accepts_a_chunk_id(tmp_path):
             return {"chunk_id": "img-chunk", "source_id": "img-src", "chat_id": "c"}
 
         async def get_all(self, table_name, condition=None, limit=None):
-            return [{"chunk_id": "img-chunk", "source_id": "img-src", "origin_source_id": "img-src", "text": ""}]
+            return [
+                {
+                    "chunk_id": "img-chunk",
+                    "source_id": "img-src",
+                    "origin_source_id": "img-src",
+                    "text": "",
+                }
+            ]
 
-    rag = SimpleNamespace(get_image=get_image, llm=FakeLLM("A diagram."), sql_storage=OneChunk())
+    rag = SimpleNamespace(
+        get_image=get_image, llm=FakeLLM("A diagram."), sql_storage=OneChunk()
+    )
     context = RunContext(chat_id="c", query="q", evidence=EvidenceIndex())
     executor = ViewImagesTool().create_executor(rag, context)
 

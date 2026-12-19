@@ -53,7 +53,9 @@ class SearchDocumentTool(AgentTool):
 
             # File names let the model tell results apart (an image chunk has
             # no text at all, so its name is the only clue to what it shows).
-            source_ids = {c.source_id for c in chunks} | {c.origin_source_id for c in chunks}
+            source_ids = {c.source_id for c in chunks} | {
+                c.origin_source_id for c in chunks
+            }
             documents = await rag_service.sql_storage.get_all(
                 DOCUMENT_METADATA_TABLE_NAME,
                 condition=lambda t: t.c.source_id.in_(source_ids),
@@ -93,7 +95,9 @@ class SearchDocumentTool(AgentTool):
                     "To find, count or list rows, query the table with "
                     "perform_sql_to_document using its source_id."
                 )
-            lines.append(f"Cite what you take from these results with their markers ({markers}).")
+            lines.append(
+                f"Cite what you take from these results with their markers ({markers})."
+            )
             return "\n\n".join(lines)
 
         return execute

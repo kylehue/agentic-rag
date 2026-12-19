@@ -32,7 +32,9 @@ async def answer(
     # The chat (created if not given) is both the conversation thread and
     # the retrieval scope.
     profile = await resolve_profile(request, user, chat_id=payload.chat_id)
-    await get_backbone(request).chat_service.ensure_title(profile.chat_id, payload.query)
+    await get_backbone(request).chat_service.ensure_title(
+        profile.chat_id, payload.query
+    )
     result = await profile.agent_service.ask(payload.query, chat_id=profile.chat_id)
     return ChatAnswerSchema(
         chat_id=profile.chat_id,
@@ -80,9 +82,7 @@ async def answer_stream(
         except Exception as exc:
             # Headers are already sent, so the failure goes in the stream.
             logger.exception("Answer stream failed for chat %s", chat_id)
-            yield sse_frame(
-                "error", {"detail": redact(describe_run_error(exc))}
-            )
+            yield sse_frame("error", {"detail": redact(describe_run_error(exc))})
 
     return StreamingResponse(with_keepalive(generate()), media_type="text/event-stream")
 

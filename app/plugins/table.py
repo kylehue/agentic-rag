@@ -206,7 +206,9 @@ class TablePlugin(Plugin):
         except Exception:
             # The tables are still indexed with their sample data, so a flaky
             # model doesn't fail the ingest; it should still be visible.
-            logger.warning("Workbook analysis failed; indexing without descriptions", exc_info=True)
+            logger.warning(
+                "Workbook analysis failed; indexing without descriptions", exc_info=True
+            )
             return "", [self._empty_analysis() for _ in range(table_count)]
 
     @staticmethod

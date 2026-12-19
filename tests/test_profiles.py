@@ -185,9 +185,10 @@ def test_apply_changes_config_and_persists(tmp_path):
             assert profile.config.llm.model == "gpt-4o-mini"
             assert profile.config.candidate_pool_size == 30
             # Untouched fields kept their values.
-            assert profile.config.text_partition_strategy == _default_config(
-                env["settings"]
-            ).text_partition_strategy
+            assert (
+                profile.config.text_partition_strategy
+                == _default_config(env["settings"]).text_partition_strategy
+            )
             # The old profile was disposed without dropping collections.
             assert before.disposed is True and before.drop_collections is False
             # The new config is persisted.
@@ -271,7 +272,9 @@ def test_apply_mcp_server_change(tmp_path):
             # here, so this is purely an add). The url is provided; the
             # transport falls back to the default.
             update = PipelineConfigUpdate(
-                mcp_servers=[McpServerConfigUpdate(name="parallel", url="https://example/api")]
+                mcp_servers=[
+                    McpServerConfigUpdate(name="parallel", url="https://example/api")
+                ]
             )
             profile = await registry.apply("chat-1", update)
             assert profile.config.mcp_servers == [
@@ -288,8 +291,15 @@ def test_mcp_update_merge_preserves_masked_headers():
     a masked header value (****) keeps the existing one while the url stays
     the same, and the list reorders/adds/drops by name."""
     current = [
-        McpServerConfig(name="a", url="https://a", transport="streamable_http", headers={"Authorization": "secret-a"}),
-        McpServerConfig(name="b", url="https://b", transport="sse", headers={"Token": "secret-b"}),
+        McpServerConfig(
+            name="a",
+            url="https://a",
+            transport="streamable_http",
+            headers={"Authorization": "secret-a"},
+        ),
+        McpServerConfig(
+            name="b", url="https://b", transport="sse", headers={"Token": "secret-b"}
+        ),
     ]
     # Move b first, drop a, add c; leave b's token masked.
     updates = [
@@ -412,7 +422,9 @@ def test_config_endpoints(tmp_path):
             app.state.backbone = env["backbone"]
             app.state.registry = env["registry"]
             transport = ASGITransport(app=app)
-            async with AsyncClient(transport=transport, base_url="http://test") as client:
+            async with AsyncClient(
+                transport=transport, base_url="http://test"
+            ) as client:
                 r = await client.post(
                     "/auth/login",
                     json={"username": "alice", "password": "secret123"},

@@ -21,7 +21,12 @@ from app.api_schemas.rag import (
     StoredChunkSchema,
 )
 from app.database import CHUNK_TABLE_NAME, DOCUMENT_METADATA_TABLE_NAME
-from app.dependencies import find_ingest_job, get_backbone, get_registry, resolve_profile
+from app.dependencies import (
+    find_ingest_job,
+    get_backbone,
+    get_registry,
+    resolve_profile,
+)
 from app.plugin.context import IngestionFile
 from app.utils.files import guess_content_type
 
@@ -29,7 +34,13 @@ router = APIRouter(prefix="/rag", tags=["RAG"])
 
 # Content types served as plain text instead: a stored file must never run as
 # a page on the API's origin.
-_ACTIVE_CONTENT_TYPES = ("text/html", "image/svg+xml", "application/xhtml+xml", "text/xml", "application/xml")
+_ACTIVE_CONTENT_TYPES = (
+    "text/html",
+    "image/svg+xml",
+    "application/xhtml+xml",
+    "text/xml",
+    "application/xml",
+)
 
 
 def _require_chat_id(chat_id: str | None) -> str:
@@ -267,7 +278,9 @@ async def get_file_content(
     """
     document = await _owned_document(request, source_id, user)
     try:
-        data = await get_backbone(request).file_storage.read_bytes(document["file_path"])
+        data = await get_backbone(request).file_storage.read_bytes(
+            document["file_path"]
+        )
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="File not found.")
     media_type = document["file_content_type"] or "application/octet-stream"

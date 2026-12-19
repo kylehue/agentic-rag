@@ -39,7 +39,9 @@ async def rename_chat(
     if not body.title.strip():
         raise HTTPException(status_code=422, detail="The title can't be blank.")
     await chat_service.set_title(chat_id, body.title)
-    chat = next(c for c in await chat_service.list_chats(user) if c["chat_id"] == chat_id)
+    chat = next(
+        c for c in await chat_service.list_chats(user) if c["chat_id"] == chat_id
+    )
     return ChatInfo(**chat)
 
 

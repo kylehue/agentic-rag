@@ -120,7 +120,9 @@ class PerformSqlToDocumentRecordsTool(AgentTool):
             }
 
             try:
-                result, truncated = await asyncio.to_thread(run_readonly_sql, tables, sql)
+                result, truncated = await asyncio.to_thread(
+                    run_readonly_sql, tables, sql
+                )
             except SqlQueryError as exc:
                 return f"Error: {exc}"
             if result.empty:

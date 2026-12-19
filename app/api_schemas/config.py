@@ -159,7 +159,9 @@ class PipelineConfig(BaseModel):
             # endpoint when it was saved.
             clone.llm.api_key = ""
             clone.llm.base_url = ""
-        if clone.llm.base_url and _same_url(clone.llm.base_url, settings.OPENAI_BASE_URL):
+        if clone.llm.base_url and _same_url(
+            clone.llm.base_url, settings.OPENAI_BASE_URL
+        ):
             clone.llm.base_url = ""
         if clone.llm.model == settings.OPENAI_MODEL:
             clone.llm.model = ""
@@ -265,9 +267,7 @@ class PipelineConfigUpdate(BaseModel):
                 clone.llm.api_key = new_key
 
         if self.mcp_servers is not None:
-            clone.mcp_servers = _merge_mcp_servers(
-                clone.mcp_servers, self.mcp_servers
-            )
+            clone.mcp_servers = _merge_mcp_servers(clone.mcp_servers, self.mcp_servers)
 
         if self.retrieval_top_k is not None:
             clone.retrieval_top_k = self.retrieval_top_k

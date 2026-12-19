@@ -68,9 +68,7 @@ def build_rag(llm=None, retriever=None, plugins=None):
         image_vector_storage=parts.image_vector_storage,
         sql_storage=parts.sql_storage,
         file_storage=parts.file_storage,
-        plugins=plugins
-        if plugins is not None
-        else [TextPlugin(), TablePlugin()],
+        plugins=plugins if plugins is not None else [TextPlugin(), TablePlugin()],
     )
     return rag, parts
 
@@ -106,7 +104,7 @@ def test_ingest_end_to_end_through_the_wrapper():
 
     # The file was stored exactly once, with its original bytes and chat.
     assert len(parts.file_storage.files) == 1
-    (stored_path, stored_bytes), = parts.file_storage.files.items()
+    ((stored_path, stored_bytes),) = parts.file_storage.files.items()
     assert stored_path.startswith("documents/")
     assert stored_bytes == CSV_BYTES
 
@@ -122,9 +120,7 @@ def test_ingest_end_to_end_through_the_wrapper():
     assert documents[0]["chat_id"] == "chat-1"
 
     # The description reached the TablePlugin's LLM.
-    assert any(
-        "Acme Q3 sales pack." in prompt for prompt in parts.llm.prompts
-    )
+    assert any("Acme Q3 sales pack." in prompt for prompt in parts.llm.prompts)
 
 
 def test_ingest_without_description_leaves_prompt_unchanged():
@@ -232,5 +228,3 @@ def test_retrieve_scoped_to_a_chat():
         "c2",
     ]
     assert retriever.wheres[-1] is None
-
-

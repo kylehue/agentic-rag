@@ -36,7 +36,9 @@ async def delete_chat_records(
 ) -> None:
     """Remove a chat's chunk rows, document rows, and stored files. Vectors
     live in the chat's own collections, which the caller drops."""
-    await sql_storage.delete(CHUNK_TABLE_NAME, condition=lambda t: t.c.chat_id == chat_id)
+    await sql_storage.delete(
+        CHUNK_TABLE_NAME, condition=lambda t: t.c.chat_id == chat_id
+    )
     documents = list(
         await sql_storage.get_all(
             DOCUMENT_METADATA_TABLE_NAME, condition=lambda t: t.c.chat_id == chat_id
@@ -52,6 +54,7 @@ async def delete_chat_records(
 
 # Text chunks embedded per progress report (see _embed_with_progress).
 EMBED_PROGRESS_SLICE = 256
+
 
 class IngestionService:
     """Runs a file (and any files emitted during processing) through the hook pipeline."""
@@ -254,9 +257,7 @@ class IngestionService:
             lambda t: t.c.origin_source_id == origin_source_id, chat_id
         )
         chunk_rows = list(
-            await self._sql_storage.get_all(
-                CHUNK_TABLE_NAME, condition=chunk_condition
-            )
+            await self._sql_storage.get_all(CHUNK_TABLE_NAME, condition=chunk_condition)
         )
         chunk_ids = [row["chunk_id"] for row in chunk_rows]
         # Every file in the tree is either the origin or the source of a chunk.
@@ -269,9 +270,7 @@ class IngestionService:
             await self._text_vector_storage.delete(chunk_ids)
             await self._image_vector_storage.delete(chunk_ids)
         if chunk_rows:
-            await self._sql_storage.delete(
-                CHUNK_TABLE_NAME, condition=chunk_condition
-            )
+            await self._sql_storage.delete(CHUNK_TABLE_NAME, condition=chunk_condition)
 
         # Emitted files that produced no chunks are only reachable through
         # their documents row's origin_source_id.
@@ -317,7 +316,9 @@ class IngestionService:
             condition=lambda t: t.c.source_id == source_id,
         )
 
-    async def get_file_bytes(self, source_id: str, chat_id: str | None = None) -> bytes | None:
+    async def get_file_bytes(
+        self, source_id: str, chat_id: str | None = None
+    ) -> bytes | None:
         """A stored file's bytes, scoped to the chat, or None."""
         document = await self.get_file_metadata(source_id)
         if document is None:
@@ -361,9 +362,7 @@ class IngestionService:
             lambda t: t.c.origin_source_id == origin_source_id, chat_id
         )
         return list(
-            await self._sql_storage.get_all(
-                CHUNK_TABLE_NAME, condition=condition
-            )
+            await self._sql_storage.get_all(CHUNK_TABLE_NAME, condition=condition)
         )
 
     @staticmethod
@@ -388,7 +387,6 @@ class IngestionService:
             file_filename=file.filename,
             file_dir="documents/",
         )
-
 
     async def _embed_with_progress(self, texts: list[str], report) -> list[list[float]]:
         """Embed texts in slices, reporting the running count after each, so
@@ -436,14 +434,16 @@ class IngestionService:
             emitter.stage(origin_filename, "embedding", chunk_count=len(pending_chunks))
         text_embeddings = await self._embed_with_progress(
             [chunk.text for _, chunk in text_records],
-            lambda done: emitter.stage(
-                origin_filename,
-                "embedding",
-                chunk_count=len(pending_chunks),
-                embedded=done,
-            )
-            if emitter
-            else None,
+            lambda done: (
+                emitter.stage(
+                    origin_filename,
+                    "embedding",
+                    chunk_count=len(pending_chunks),
+                    embedded=done,
+                )
+                if emitter
+                else None
+            ),
         )
         image_embeddings = (
             await self._image_embedder.embed_images(
@@ -532,7 +532,9 @@ class IngestionService:
             try:
                 await self._file_storage.delete(path)
             except Exception:
-                logger.warning("Could not remove %s after a failed ingest", path, exc_info=True)
+                logger.warning(
+                    "Could not remove %s after a failed ingest", path, exc_info=True
+                )
         for storage, ids in (
             (self._text_vector_storage, text_ids),
             (self._image_vector_storage, image_ids),
@@ -541,4 +543,6 @@ class IngestionService:
                 try:
                     await storage.delete(ids)
                 except Exception:
-                    logger.warning("Could not remove vectors after a failed ingest", exc_info=True)
+                    logger.warning(
+                        "Could not remove vectors after a failed ingest", exc_info=True
+                    )

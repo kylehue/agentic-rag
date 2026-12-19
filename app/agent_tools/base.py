@@ -51,7 +51,9 @@ class AgentTool(ABC):
         """The tool's JSON schema parameters."""
 
     @abstractmethod
-    def create_executor(self, rag_service: RagService, context: RunContext) -> ToolExecutor:
+    def create_executor(
+        self, rag_service: RagService, context: RunContext
+    ) -> ToolExecutor:
         """Return the async execute function the agent uses for this tool.
 
         Called once per answer with the RAG service and the per-answer context

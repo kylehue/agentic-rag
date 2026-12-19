@@ -13,12 +13,18 @@ def _status_error(status, body):
 def test_provider_errors_keep_only_the_providers_message():
     exc = _status_error(
         400,
-        {"error": {"message": "nope is not a valid model ID", "code": 400}, "user_id": "user_123"},
+        {
+            "error": {"message": "nope is not a valid model ID", "code": 400},
+            "user_id": "user_123",
+        },
     )
 
     message = describe_run_error(exc)
 
-    assert message == "The model provider returned an error (400): nope is not a valid model ID"
+    assert (
+        message
+        == "The model provider returned an error (400): nope is not a valid model ID"
+    )
     assert "user_123" not in message
 
 

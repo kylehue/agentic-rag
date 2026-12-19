@@ -37,6 +37,7 @@ class SqlQueryError(ValueError):
     """Model-written SQL that was refused or failed; the message is shown to
     the model so it can correct the query."""
 
+
 # The shared description for a source_id parameter, so the tools agree. It is
 # deliberately emphatic about what the id is NOT: the model otherwise tends to
 # substitute a file name or a table name for it.
@@ -79,9 +80,7 @@ def is_table_type(document: dict) -> bool:
     return document_extension(document) in TABLE_EXTENSIONS
 
 
-async def document_for_source(
-    sql_storage: SqlStorage, source_id: str
-) -> dict | None:
+async def document_for_source(sql_storage: SqlStorage, source_id: str) -> dict | None:
     return await sql_storage.get(
         DOCUMENT_METADATA_TABLE_NAME,
         condition=lambda t: t.c.source_id == source_id,
@@ -92,6 +91,7 @@ async def table_chunks_for_source(
     sql_storage: SqlStorage, source_id: str, chat_id: str | None = None
 ) -> list[dict]:
     """All of one source's table chunk rows, chat-scoped when given."""
+
     def condition(t):
         expr = t.c.source_id == source_id
         if chat_id is not None:
@@ -173,7 +173,9 @@ def parse_source_tables(document: dict, raw: bytes) -> dict[str, pd.DataFrame]:
 
     extension = document_extension(document)
     if extension == "csv":
-        name = Path(document.get("file_orig_filename") or document.get("file_filename") or "").stem
+        name = Path(
+            document.get("file_orig_filename") or document.get("file_filename") or ""
+        ).stem
         return {name or "data": read_csv_bytes(raw)}
     if extension in ("xlsx", "xls"):
         sheets = pd.read_excel(io.BytesIO(raw), sheet_name=None)
@@ -216,7 +218,9 @@ def run_readonly_sql(
 
         connection.set_authorizer(
             lambda action, *_: (
-                sqlite3.SQLITE_OK if action in _READ_ONLY_ACTIONS else sqlite3.SQLITE_DENY
+                sqlite3.SQLITE_OK
+                if action in _READ_ONLY_ACTIONS
+                else sqlite3.SQLITE_DENY
             )
         )
         deadline = time.monotonic() + time_limit
@@ -229,7 +233,9 @@ def run_readonly_sql(
         except sqlite3.DatabaseError as exc:
             message = str(exc)
             if "not authorized" in message or "authorization denied" in message:
-                raise SqlQueryError("only read-only SELECT queries are allowed.") from exc
+                raise SqlQueryError(
+                    "only read-only SELECT queries are allowed."
+                ) from exc
             if "interrupted" in message:
                 raise SqlQueryError(
                     f"the query took longer than {time_limit:g}s; make it simpler."

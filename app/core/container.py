@@ -96,7 +96,9 @@ def validate_model_names(config: PipelineConfig) -> None:
     downloaded. Raises ConfigError."""
     supported = _supported_models()
     if config.text_embedder_model not in supported["text"]:
-        raise ConfigError(f"Unsupported text embedder model: {config.text_embedder_model!r}.")
+        raise ConfigError(
+            f"Unsupported text embedder model: {config.text_embedder_model!r}."
+        )
     if config.reranker_model not in supported["reranker"]:
         raise ConfigError(f"Unsupported reranker model: {config.reranker_model!r}.")
     if config.image_embedder_model not in CLIP_TEXT_MODELS:
@@ -170,7 +172,9 @@ class SharedCheckpointer(BaseCheckpointSaver):
         limit: int | None = None,
     ) -> Any:
         saver = await self._get()
-        async for item in saver.alist(config, filter=filter, before=before, limit=limit):
+        async for item in saver.alist(
+            config, filter=filter, before=before, limit=limit
+        ):
             yield item
 
     def list(

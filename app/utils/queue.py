@@ -12,7 +12,13 @@ from app.utils.events import Event, EventBus
 ProcessJob = Callable[["Job"], Awaitable[None]]
 
 # Job statuses. A job ends in exactly one of the last three.
-QUEUED, RUNNING, DONE, ERROR, CANCELLED = "queued", "running", "done", "error", "cancelled"
+QUEUED, RUNNING, DONE, ERROR, CANCELLED = (
+    "queued",
+    "running",
+    "done",
+    "error",
+    "cancelled",
+)
 FINISHED = frozenset({DONE, ERROR, CANCELLED})
 
 
@@ -193,7 +199,11 @@ class JobQueue:
         job.finished_at = time.time()
         job.payload = None
         job.process = None
-        if exc is not None and self._error_event is not None and not job.events.finished:
+        if (
+            exc is not None
+            and self._error_event is not None
+            and not job.events.finished
+        ):
             job.events.publish(self._error_event(exc))
 
     def _prune(self) -> None:

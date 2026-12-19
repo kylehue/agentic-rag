@@ -60,7 +60,9 @@ class PerformSqlToDocumentTool(AgentTool):
         async def execute(arguments: dict) -> str:
             source_id = str(arguments.get("source_id", ""))
             sql = str(arguments.get("sql_query", ""))
-            document = await resolve_table_document(sql_storage, source_id, context.chat_id)
+            document = await resolve_table_document(
+                sql_storage, source_id, context.chat_id
+            )
             raw = await file_storage.read_bytes(document["file_path"])
             # Parsing the file and running the query are CPU-bound; a worker
             # thread keeps them from stalling every other request.
@@ -70,7 +72,9 @@ class PerformSqlToDocumentTool(AgentTool):
             # answer can cite the data it computed over. A table already seen
             # via search reuses its number (deduped by origin + chunk id). Each
             # loaded table is labeled with the number the model cites it by.
-            chunks = await table_chunks_for_source(sql_storage, source_id, context.chat_id)
+            chunks = await table_chunks_for_source(
+                sql_storage, source_id, context.chat_id
+            )
             by_name = {
                 (chunk.get("metadata") or {}).get("table_name"): chunk
                 for chunk in chunks
@@ -89,7 +93,9 @@ class PerformSqlToDocumentTool(AgentTool):
                 labels.append(f"{table_name} (#[{index}])")
 
             try:
-                result, truncated = await asyncio.to_thread(run_readonly_sql, dataframes, sql)
+                result, truncated = await asyncio.to_thread(
+                    run_readonly_sql, dataframes, sql
+                )
             except SqlQueryError as exc:
                 return f"Error: {exc}"
             body = result.to_csv(index=False).rstrip()
@@ -107,6 +113,8 @@ class PerformSqlToDocumentTool(AgentTool):
             )
             # Naming the file lets the model notice it queried the wrong one.
             filename = document.get("file_orig_filename") or ""
-            return f"File: {filename}. Tables: {', '.join(labels)}\n\n{body}{note}{cite}"
+            return (
+                f"File: {filename}. Tables: {', '.join(labels)}\n\n{body}{note}{cite}"
+            )
 
         return execute

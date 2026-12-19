@@ -32,8 +32,12 @@ def read_csv_bytes(raw: bytes) -> pd.DataFrame:
     header = next(reader, [])
     width = max((len(row) for row in reader), default=0)
     if width > len(header):
-        names = _unique_names(header + [f"column_{i + 1}" for i in range(len(header), width)])
-        return pd.read_csv(io.StringIO(text), sep=sep, header=0, names=names, index_col=False)
+        names = _unique_names(
+            header + [f"column_{i + 1}" for i in range(len(header), width)]
+        )
+        return pd.read_csv(
+            io.StringIO(text), sep=sep, header=0, names=names, index_col=False
+        )
     return pd.read_csv(io.StringIO(text), sep=sep, index_col=False)
 
 

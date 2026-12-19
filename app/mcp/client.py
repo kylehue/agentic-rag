@@ -56,14 +56,18 @@ class McpClient:
             tools = await asyncio.wait_for(connect_and_list(), self._connect_timeout)
         except Exception as exc:
             logger.warning(
-                "MCP server %r unavailable: %s", server.name, str(exc) or type(exc).__name__
+                "MCP server %r unavailable: %s",
+                server.name,
+                str(exc) or type(exc).__name__,
             )
             await server.close()
             return None
         return ToolsetInfo(name=server.name, tools=tools)
 
     async def connect(self) -> None:
-        results = await asyncio.gather(*(self._open(server) for server in self._servers))
+        results = await asyncio.gather(
+            *(self._open(server) for server in self._servers)
+        )
         self._toolsets = [toolset for toolset in results if toolset is not None]
 
     async def close(self) -> None:

@@ -8,7 +8,11 @@ import pytest
 from app.api_schemas.config import PipelineConfig, PipelineConfigUpdate
 from app.core.container import validate_model_names
 from app.core.profiles import ProfileRegistry
-from app.database import CHAT_CONFIGS_TABLE_NAME, CHUNK_TABLE_NAME, DOCUMENT_METADATA_TABLE_NAME
+from app.database import (
+    CHAT_CONFIGS_TABLE_NAME,
+    CHUNK_TABLE_NAME,
+    DOCUMENT_METADATA_TABLE_NAME,
+)
 from app.errors.config import ConfigConflictError, ConfigError
 
 from test_profiles import _env, _fake_build_profile
@@ -53,13 +57,15 @@ def test_embedders_are_locked_while_ingesting(tmp_path):
             await asyncio.sleep(0)
             with pytest.raises(ConfigConflictError):
                 await env["registry"].apply(
-                    "chat-1", PipelineConfigUpdate(text_embedder_model="BAAI/bge-base-en-v1.5")
+                    "chat-1",
+                    PipelineConfigUpdate(text_embedder_model="BAAI/bge-base-en-v1.5"),
                 )
             release.set()
             await backbone.ingest_queue.join()
             # Allowed once the ingest finished (no chunks were committed).
             await env["registry"].apply(
-                "chat-1", PipelineConfigUpdate(text_embedder_model="BAAI/bge-base-en-v1.5")
+                "chat-1",
+                PipelineConfigUpdate(text_embedder_model="BAAI/bge-base-en-v1.5"),
             )
         finally:
             await backbone.close()
@@ -77,15 +83,34 @@ def test_delete_chat_removes_everything_without_building_a_profile(tmp_path):
             path = tmp_path / "file" / "doc.txt"
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("x")
-            await sql.upsert(DOCUMENT_METADATA_TABLE_NAME, [{
-                "source_id": "s", "file_path": str(path), "file_content_type": "text/plain",
-                "file_filename": "doc.txt", "file_orig_filename": "doc.txt",
-                "is_origin": True, "chat_id": "chat-1",
-            }])
-            await sql.upsert(CHUNK_TABLE_NAME, [{
-                "chunk_id": "c", "source_id": "s", "origin_source_id": "s", "plugin": "text",
-                "text": "t", "metadata": {}, "chat_id": "chat-1",
-            }])
+            await sql.upsert(
+                DOCUMENT_METADATA_TABLE_NAME,
+                [
+                    {
+                        "source_id": "s",
+                        "file_path": str(path),
+                        "file_content_type": "text/plain",
+                        "file_filename": "doc.txt",
+                        "file_orig_filename": "doc.txt",
+                        "is_origin": True,
+                        "chat_id": "chat-1",
+                    }
+                ],
+            )
+            await sql.upsert(
+                CHUNK_TABLE_NAME,
+                [
+                    {
+                        "chunk_id": "c",
+                        "source_id": "s",
+                        "origin_source_id": "s",
+                        "plugin": "text",
+                        "text": "t",
+                        "metadata": {},
+                        "chat_id": "chat-1",
+                    }
+                ],
+            )
             await registry.dispose("chat-1", drop_collections=False)
             builds = len(built)
 
@@ -93,8 +118,17 @@ def test_delete_chat_removes_everything_without_building_a_profile(tmp_path):
 
             assert len(built) == builds  # no profile was built to delete
             assert not path.exists()
-            for table in (CHUNK_TABLE_NAME, DOCUMENT_METADATA_TABLE_NAME, CHAT_CONFIGS_TABLE_NAME):
-                assert await sql.get_all(table, condition=lambda t: t.c.chat_id == "chat-1") == []
+            for table in (
+                CHUNK_TABLE_NAME,
+                DOCUMENT_METADATA_TABLE_NAME,
+                CHAT_CONFIGS_TABLE_NAME,
+            ):
+                assert (
+                    await sql.get_all(
+                        table, condition=lambda t: t.c.chat_id == "chat-1"
+                    )
+                    == []
+                )
         finally:
             await backbone.close()
 
@@ -107,8 +141,10 @@ def test_idle_profiles_beyond_the_cap_are_retired(tmp_path):
         backbone = env["backbone"]
         builder, built = _fake_build_profile()
         registry = ProfileRegistry(
-            backbone=backbone, sql_storage=backbone.sql_storage,
-            build_profile=builder, max_profiles=2,
+            backbone=backbone,
+            sql_storage=backbone.sql_storage,
+            build_profile=builder,
+            max_profiles=2,
         )
         try:
             for chat in ("a", "b", "c"):

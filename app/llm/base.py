@@ -116,7 +116,9 @@ def accumulate_result(deltas: Iterable[RawDelta]) -> RawResult:
         (delta.finish_reason for delta in reversed(parts) if delta.finish_reason),
         None,
     )
-    return RawResult(content=content, tool_calls=tool_calls, finish_reason=finish_reason)
+    return RawResult(
+        content=content, tool_calls=tool_calls, finish_reason=finish_reason
+    )
 
 
 @dataclass(frozen=True)

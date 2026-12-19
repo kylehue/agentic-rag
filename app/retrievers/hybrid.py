@@ -6,7 +6,6 @@ from dataclasses import replace
 from app.retrievers.base import Retriever
 from app.utils.ranking import rrf
 
-
 logger = logging.getLogger(__name__)
 
 
@@ -34,7 +33,8 @@ class HybridRetriever(Retriever):
                 if not isinstance(result, Exception):
                     raise result
                 logger.warning(
-                    "%s failed; continuing without it", type(retriever).__name__,
+                    "%s failed; continuing without it",
+                    type(retriever).__name__,
                     exc_info=result,
                 )
                 continue

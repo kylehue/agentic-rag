@@ -28,9 +28,7 @@ class FastEmbedder(TextEmbedder):
         cache_dir: str | None = None,
     ):
         self._batch_size = batch_size
-        self._model = TextEmbedding(
-            model_name, cache_dir=cache_dir, lazy_load=False
-        )
+        self._model = TextEmbedding(model_name, cache_dir=cache_dir, lazy_load=False)
 
     def with_batch_size(self, batch_size: int) -> TextEmbedder:
         """This model with a different batch size, without loading another

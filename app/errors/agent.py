@@ -1,5 +1,6 @@
 import openai
 
+
 class ChatBusyError(Exception):
     """The chat already has an answer in progress."""
 

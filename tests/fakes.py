@@ -132,9 +132,7 @@ class FakeImageEmbedder(ImageEmbedder):
 
 class FakeVectorStorage(VectorStorage):
     def __init__(self) -> None:
-        self.added: list[
-            tuple[list[str], list[list[float]], list[dict] | None]
-        ] = []
+        self.added: list[tuple[list[str], list[list[float]], list[dict] | None]] = []
         self.deleted: list[list[str]] = []
 
     async def close(self) -> None:
@@ -144,7 +142,11 @@ class FakeVectorStorage(VectorStorage):
         if len(ids) != len(embeddings):
             raise ValueError("ids and embeddings must have the same length")
         self.added.append(
-            (list(ids), [list(e) for e in embeddings], list(metadatas) if metadatas else None)
+            (
+                list(ids),
+                [list(e) for e in embeddings],
+                list(metadatas) if metadatas else None,
+            )
         )
 
     async def search(self, query_embedding, top_k=5, where=None):
@@ -221,7 +223,6 @@ class FakeFileStorage(FileStorage):
 
     async def read_bytes(self, full_path: str) -> bytes:
         return self.files[full_path]
-
 
 
 def make_ingestion_file(

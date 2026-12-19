@@ -64,7 +64,9 @@ def run_process(context, plugin: TextPlugin, partition_result, **runtime_kwargs)
 
     async def flow():
         # An exception as the result means partition must not be called.
-        key = "side_effect" if isinstance(partition_result, Exception) else "return_value"
+        key = (
+            "side_effect" if isinstance(partition_result, Exception) else "return_value"
+        )
         with patch.object(text_module, "partition", **{key: partition_result}):
             return await registry.ingestion_process(context, parts.runtime)
 
@@ -83,9 +85,7 @@ def emitted_csvs(runtime):
 def test_text_only_produces_chunks():
     elements = [make_text_element("Just plain text.", page_number=1)]
     context = make_context()
-    chunks, parts = run_process(
-        context, TextPlugin(), partition_result=elements
-    )
+    chunks, parts = run_process(context, TextPlugin(), partition_result=elements)
 
     assert len(chunks) == 1
     assert chunks[0].plugin == "text"
@@ -102,9 +102,7 @@ def test_title_strategy_still_used():
         make_text_element("Body under the section."),
     ]
     context = make_context()
-    chunks, parts = run_process(
-        context, TextPlugin(), partition_result=elements
-    )
+    chunks, parts = run_process(context, TextPlugin(), partition_result=elements)
 
     assert len(chunks) == 1
     assert "Section One" in chunks[0].text
@@ -117,9 +115,7 @@ def test_consecutive_tables_with_page_break_merge_into_one_csv():
         make_table_element(TABLE_A_REPEAT_HEADER, page_number=2),
     ]
     context = make_context(filename="report.pdf")
-    chunks, parts = run_process(
-        context, TextPlugin(), partition_result=elements
-    )
+    chunks, parts = run_process(context, TextPlugin(), partition_result=elements)
 
     assert chunks == []
 
@@ -246,9 +242,7 @@ def test_image_is_emitted_as_a_file_for_the_image_plugin():
         make_text_element("The image is followed by more text.", page_number=1),
     ]
     context = make_context(filename="report.pdf")
-    chunks, parts = run_process(
-        context, TextPlugin(), partition_result=elements
-    )
+    chunks, parts = run_process(context, TextPlugin(), partition_result=elements)
 
     # The text plugin no longer indexes images; it only emits the file (with
     # the caption + nearby text as the source description) for the image
@@ -274,9 +268,7 @@ def test_image_without_extracted_bytes_emits_and_indexes_nothing():
     elements[1].metadata.image_base64 = None
 
     context = make_context(filename="report.docx")
-    chunks, parts = run_process(
-        context, TextPlugin(), partition_result=elements
-    )
+    chunks, parts = run_process(context, TextPlugin(), partition_result=elements)
 
     # Only the two text chunks remain; no image chunk, no emitted image file.
     assert all("emitted_filename" not in c.metadata for c in chunks)
@@ -286,9 +278,7 @@ def test_image_without_extracted_bytes_emits_and_indexes_nothing():
 def test_table_only_document_emits_csv_without_description():
     elements = [make_table_element(TABLE_A, page_number=1)]
     context = make_context(filename="report.pdf")
-    chunks, parts = run_process(
-        context, TextPlugin(), partition_result=elements
-    )
+    chunks, parts = run_process(context, TextPlugin(), partition_result=elements)
 
     assert chunks == []
 
@@ -590,9 +580,9 @@ def test_partition_via_api_runs_the_job_flow():
     client = captured[0]
     assert client.server_url == "http://api.test/v1"
     assert client.api_key_auth == "key-1"
-    node = json.loads(
-        client.jobs.create_request.body_create_job.request_data
-    )["job_nodes"][0]
+    node = json.loads(client.jobs.create_request.body_create_job.request_data)[
+        "job_nodes"
+    ][0]
     assert node["type"] == "partition"
     assert node["subtype"] == "unstructured_api"
     assert node["settings"]["strategy"] == "fast"
@@ -645,9 +635,14 @@ def test_a_textless_pdf_is_retried_with_ocr():
 
     async def flow():
         with patch.object(text_module, "partition") as mock_partition:
-            mock_partition.side_effect = [[], [make_text_element("Scanned words.", page_number=1)]]
+            mock_partition.side_effect = [
+                [],
+                [make_text_element("Scanned words.", page_number=1)],
+            ]
             chunks = await registry.ingestion_process(context, parts.runtime)
-        return chunks, [call.kwargs["strategy"] for call in mock_partition.call_args_list]
+        return chunks, [
+            call.kwargs["strategy"] for call in mock_partition.call_args_list
+        ]
 
     chunks, strategies = asyncio.run(flow())
     assert strategies == ["fast", "ocr_only"]

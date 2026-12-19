@@ -365,9 +365,7 @@ def test_text_ingest_emits_and_subprocesses_embedded_table(tmp_path):
     # Every file that went through ingestion is stored, exactly once: the
     # original upload (is_origin) and the emitted CSV (not is_origin).
     assert len(documents) == 2
-    original = next(
-        d for d in documents if d["file_orig_filename"] == "report.pdf"
-    )
+    original = next(d for d in documents if d["file_orig_filename"] == "report.pdf")
     emitted_doc = next(
         d for d in documents if d["file_orig_filename"] == "report_table_1.csv"
     )
@@ -599,9 +597,7 @@ def test_origin_propagates_through_emission_chain(tmp_path):
     assert not stored["step2.csv"]["is_origin"]
 
     row_by_level = {r["text"]: r for r in chunk_rows}
-    step0, step1, step2 = (
-        row_by_level[f"level {i}"]["source_id"] for i in range(3)
-    )
+    step0, step1, step2 = (row_by_level[f"level {i}"]["source_id"] for i in range(3))
 
     # Level 0 (top): no parent, origin is itself.
     assert step0 == "root-id"
@@ -677,15 +673,11 @@ class LifecycleObserverPlugin(Plugin):
         return False
 
     async def on_file_completed(self, chunks, context, runtime) -> None:
-        documents = await self._sql_storage.get_all(
-            DOCUMENT_METADATA_TABLE_NAME
-        )
+        documents = await self._sql_storage.get_all(DOCUMENT_METADATA_TABLE_NAME)
         self.file_completed.append((context, chunks, runtime, len(documents)))
 
     async def on_ingestion_completed(self, chunks, context, runtime) -> None:
-        documents = await self._sql_storage.get_all(
-            DOCUMENT_METADATA_TABLE_NAME
-        )
+        documents = await self._sql_storage.get_all(DOCUMENT_METADATA_TABLE_NAME)
         chunk_rows = await self._sql_storage.get_all(CHUNK_TABLE_NAME)
         self.ingestion_completed.append(
             (context, chunks, runtime, len(documents), len(chunk_rows))
@@ -867,7 +859,9 @@ def test_embedding_failure_saves_nothing(tmp_path):
         await sql_storage.create_tables()
         with pytest.raises(RuntimeError):
             await service.ingest(
-                make_ingestion_file(file_bytes=b"txt", filename="report.txt", content_type="text/plain")
+                make_ingestion_file(
+                    file_bytes=b"txt", filename="report.txt", content_type="text/plain"
+                )
             )
         documents = await sql_storage.get_all(DOCUMENT_METADATA_TABLE_NAME)
         chunks = await sql_storage.get_all(CHUNK_TABLE_NAME)
@@ -892,7 +886,9 @@ def test_a_failed_sql_write_removes_files_and_vectors(tmp_path):
         sql_storage.upsert_batches = failing_upsert_batches
         with pytest.raises(RuntimeError):
             await service.ingest(
-                make_ingestion_file(file_bytes=b"txt", filename="report.txt", content_type="text/plain")
+                make_ingestion_file(
+                    file_bytes=b"txt", filename="report.txt", content_type="text/plain"
+                )
             )
         await sql_storage.close()
 
@@ -925,7 +921,9 @@ def test_blank_chunks_are_dropped_and_missing_types_are_guessed(tmp_path):
     async def flow():
         await sql_storage.create_tables()
         chunks = await service.ingest(
-            make_ingestion_file(file_bytes=b"# hi", filename="notes.md", content_type="")
+            make_ingestion_file(
+                file_bytes=b"# hi", filename="notes.md", content_type=""
+            )
         )
         documents = await sql_storage.get_all(DOCUMENT_METADATA_TABLE_NAME)
         await sql_storage.close()

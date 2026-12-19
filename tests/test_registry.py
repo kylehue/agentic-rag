@@ -159,7 +159,5 @@ def test_empty_registry_fans_out_to_nothing():
     context = make_context()
     parts = build_runtime(context, registry=registry)
 
-    assert (
-        asyncio.run(registry.ingestion_process(context, parts.runtime)) == []
-    )
+    assert asyncio.run(registry.ingestion_process(context, parts.runtime)) == []
     asyncio.run(registry.ingestion_started(context, parts.runtime))

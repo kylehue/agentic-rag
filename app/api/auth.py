@@ -116,7 +116,8 @@ async def login(
     key = (request.client.host if request.client else "", body.username)
     if throttle.blocked(key):
         raise HTTPException(
-            status_code=429, detail="Too many failed logins. Try again in a few minutes."
+            status_code=429,
+            detail="Too many failed logins. Try again in a few minutes.",
         )
     try:
         token = await auth_service.login(body.username, body.password)

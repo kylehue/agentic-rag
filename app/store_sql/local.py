@@ -66,7 +66,9 @@ def _create_fts(conn, table_name: str) -> None:
             INSERT INTO "{fts_table}"(rowid, text) VALUES (new.id, new.text);
         END
         """))
-    conn.execute(text(f"""INSERT INTO "{fts_table}"("{fts_table}") VALUES ('rebuild')"""))
+    conn.execute(
+        text(f"""INSERT INTO "{fts_table}"("{fts_table}") VALUES ('rebuild')""")
+    )
 
 
 def _fts_query(value: str) -> str:
@@ -182,9 +184,13 @@ class LocalSqlStorage(SqlStorage):
         self._validate_table_name(table_name)
         table = await self._load_table(table_name)
         if "id" not in table.c:
-            raise ValueError(f"Table {table_name!r} must have an 'id' column to use FTS5.")
+            raise ValueError(
+                f"Table {table_name!r} must have an 'id' column to use FTS5."
+            )
         if "text" not in table.c:
-            raise ValueError(f"Table {table_name!r} must have a 'text' column to use FTS5.")
+            raise ValueError(
+                f"Table {table_name!r} must have a 'text' column to use FTS5."
+            )
         async with self._engine.begin() as conn:
             await conn.run_sync(lambda sync_conn: _create_fts(sync_conn, table_name))
         self._fts_ready.add(table_name)

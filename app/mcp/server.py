@@ -79,7 +79,9 @@ class McpServer:
             # The connection task ended before the session was ready.
             task, self._task = self._task, None
             exc = task.exception() if not task.cancelled() else None
-            raise exc or ConnectionError(f"MCP server {self._name!r} closed during connect.")
+            raise exc or ConnectionError(
+                f"MCP server {self._name!r} closed during connect."
+            )
 
     async def _serve(self) -> None:
         import httpx
@@ -141,7 +143,11 @@ class McpServer:
         result = await self._session.call_tool(tool_name, arguments)
         if getattr(result, "isError", False):
             text = self._text_of(result)
-            return f"Error from the MCP tool: {text}" if text else "Error from the MCP tool."
+            return (
+                f"Error from the MCP tool: {text}"
+                if text
+                else "Error from the MCP tool."
+            )
         return self._text_of(result) or "(the MCP tool returned no text)"
 
     @staticmethod

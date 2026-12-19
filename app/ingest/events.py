@@ -37,8 +37,12 @@ class ProgressEmitter:
     def stage(self, file: str, stage: str, **detail: Any) -> None:
         self._publish(INGEST_STAGE, file=file, stage=stage, **detail)
 
-    def plugin_state(self, file: str, plugin: str | None, state: str, **detail: Any) -> None:
-        self._publish(INGEST_PLUGIN_STATE, file=file, plugin=plugin, state=state, **detail)
+    def plugin_state(
+        self, file: str, plugin: str | None, state: str, **detail: Any
+    ) -> None:
+        self._publish(
+            INGEST_PLUGIN_STATE, file=file, plugin=plugin, state=state, **detail
+        )
 
     def file_done(self, file: str, chunk_count: int) -> None:
         self._publish(INGEST_FILE_DONE, file=file, chunk_count=chunk_count)

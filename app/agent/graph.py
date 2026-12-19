@@ -166,7 +166,9 @@ def _failed_calls(messages: Sequence[BaseMessage]) -> dict[tuple[str, str], str]
     return failed
 
 
-def model_messages(messages: Sequence[BaseMessage], system_prompt: str) -> list[BaseMessage]:
+def model_messages(
+    messages: Sequence[BaseMessage], system_prompt: str
+) -> list[BaseMessage]:
     """What the model sees: the current system prompt, then the conversation
     with tool results from older turns shortened.
 
@@ -258,7 +260,11 @@ def build_graph(
             to_llm_messages(
                 model_messages(
                     state["messages"],
-                    system_prompt if within_budget else system_prompt + BUDGET_EXHAUSTED_PROMPT,
+                    (
+                        system_prompt
+                        if within_budget
+                        else system_prompt + BUDGET_EXHAUSTED_PROMPT
+                    ),
                 )
             ),
             tools=specs if within_budget else None,
@@ -329,7 +335,9 @@ def build_graph(
                 content = await execute_tool(
                     executors, call["name"], call.get("args") or {}
                 )
-            return ToolMessage(content=content, tool_call_id=call["id"], name=call["name"])
+            return ToolMessage(
+                content=content, tool_call_id=call["id"], name=call["name"]
+            )
 
         # The tools are read-only and independent, so a round of parallel
         # calls runs concurrently; gather preserves the model's call order.

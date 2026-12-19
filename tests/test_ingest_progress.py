@@ -199,7 +199,9 @@ def test_ingest_emits_pipeline_and_plugin_events(tmp_path):
     assert {"processing", "saving", "embedding"} <= stages
     # The pipeline stages are attributed to the ingested file.
     assert all(
-        event.payload["file"] == "sales.csv" for event in emitted if event.name == "stage"
+        event.payload["file"] == "sales.csv"
+        for event in emitted
+        if event.name == "stage"
     )
 
     states = {
@@ -423,7 +425,9 @@ def test_groups_run_concurrently_but_each_group_is_bounded():
         await asyncio.sleep(0.01)
         running[job.group] -= 1
 
-    queue = JobQueue(process_job=process, events=lambda: EventBus(terminal=TERMINAL), workers=2)
+    queue = JobQueue(
+        process_job=process, events=lambda: EventBus(terminal=TERMINAL), workers=2
+    )
 
     async def flow():
         await queue.start()

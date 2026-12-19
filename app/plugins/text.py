@@ -144,9 +144,7 @@ class TextPlugin(Plugin):
             # A scanned PDF has no text layer, so "fast" finds nothing.
             await runtime.report_state("ocr_fallback")
             try:
-                elements = await asyncio.to_thread(
-                    self._partition, context, "ocr_only"
-                )
+                elements = await asyncio.to_thread(self._partition, context, "ocr_only")
             except Exception:
                 logger.warning(
                     "OCR fallback failed for '%s'; is tesseract installed?",
@@ -237,7 +235,9 @@ class TextPlugin(Plugin):
 
         return chunks
 
-    def _needs_ocr(self, context: IngestionContext, elements: Sequence[Element]) -> bool:
+    def _needs_ocr(
+        self, context: IngestionContext, elements: Sequence[Element]
+    ) -> bool:
         return (
             self._strategy == "fast"
             and Path(context.file.filename).suffix.lower() == ".pdf"
@@ -344,7 +344,9 @@ _PARAGRAPH_CHARS = 1_200
 
 def _is_large_plain_text(filename: str, file_bytes: bytes) -> bool:
     extension = Path(filename).suffix.lower().lstrip(".")
-    return extension in _PLAIN_TEXT_EXTENSIONS and len(file_bytes) > LARGE_PLAIN_TEXT_BYTES
+    return (
+        extension in _PLAIN_TEXT_EXTENSIONS and len(file_bytes) > LARGE_PLAIN_TEXT_BYTES
+    )
 
 
 def _plain_text_elements(text: str) -> list[Element]:
@@ -389,7 +391,7 @@ def _clean_glyph_tokens(elements: Sequence[Element]) -> None:
         if not text or "(cid:" not in text:
             continue
         lead = _LEADING_GLYPH.match(text)
-        rest = _GLYPH_TOKEN.sub("", text[lead.end():] if lead else text)
+        rest = _GLYPH_TOKEN.sub("", text[lead.end() :] if lead else text)
         rest = re.sub(r"[ \t]{2,}", " ", rest).strip()
         element.text = f"- {rest}" if lead and rest else rest
 

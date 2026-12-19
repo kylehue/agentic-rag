@@ -58,7 +58,11 @@ def test_default_chats_follow_the_server_llm_settings():
     )
     # Responses show the effective endpoint and model, never the key.
     shown = for_display(config, moved).llm
-    assert (shown.base_url, shown.model, shown.api_key) == ("https://other-llm.example/v1", "m2", "")
+    assert (shown.base_url, shown.model, shown.api_key) == (
+        "https://other-llm.example/v1",
+        "m2",
+        "",
+    )
 
 
 def test_legacy_configs_move_to_the_server_defaults():
@@ -117,7 +121,10 @@ def test_echoed_mask_never_becomes_the_secret():
 
 def test_unstructured_falls_back_to_the_server_key():
     s = settings()
-    assert effective_unstructured_api_key(PipelineConfig.default(s), s) == "unstructured-secret"
+    assert (
+        effective_unstructured_api_key(PipelineConfig.default(s), s)
+        == "unstructured-secret"
+    )
 
 
 def test_persisted_server_keys_are_stripped_on_load():
@@ -132,7 +139,11 @@ def test_persisted_server_keys_are_stripped_on_load():
 
 def test_mcp_url_change_drops_secret_headers():
     current = [
-        McpServerConfig(name="search", url="https://search.example", headers={"Authorization": "secret"})
+        McpServerConfig(
+            name="search",
+            url="https://search.example",
+            headers={"Authorization": "secret"},
+        )
     ]
     moved = _merge_mcp_servers(
         current, [McpServerConfigUpdate(name="search", url="https://attacker.example")]
@@ -141,7 +152,13 @@ def test_mcp_url_change_drops_secret_headers():
 
     masked = _merge_mcp_servers(
         current,
-        [McpServerConfigUpdate(name="search", url="https://attacker.example", headers={"Authorization": MASK})],
+        [
+            McpServerConfigUpdate(
+                name="search",
+                url="https://attacker.example",
+                headers={"Authorization": MASK},
+            )
+        ],
     )
     assert masked[0].headers == {}
 
@@ -222,7 +239,11 @@ def test_registry_rejects_a_private_llm_url(tmp_path):
                 await env["registry"].apply(
                     "chat-1",
                     PipelineConfigUpdate.model_validate(
-                        {"mcp_servers": [{"name": "x", "url": "http://169.254.169.254/"}]}
+                        {
+                            "mcp_servers": [
+                                {"name": "x", "url": "http://169.254.169.254/"}
+                            ]
+                        }
                     ),
                 )
             # A server with no URL, or two with one name, is refused too.
@@ -253,7 +274,9 @@ def test_mcp_servers_can_be_set_from_the_environment(monkeypatch):
     )
     s = Settings(_env_file=None)
     assert [server.url for server in s.MCP_SERVERS] == ["https://search.example/mcp"]
-    assert [server.name for server in PipelineConfig.default(s).mcp_servers] == ["search"]
+    assert [server.name for server in PipelineConfig.default(s).mcp_servers] == [
+        "search"
+    ]
 
 
 def test_defaults_do_not_call_third_party_services():

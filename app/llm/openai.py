@@ -44,7 +44,9 @@ class OpenAIProvider(LLMProvider):
         return self._client
 
     @staticmethod
-    def _apply_options(kwargs: dict[str, Any], options: CompletionOptions | None) -> None:
+    def _apply_options(
+        kwargs: dict[str, Any], options: CompletionOptions | None
+    ) -> None:
         """Fold per-call options into the create() kwargs, skipping unset ones.
 
         `max_output_tokens` maps to the modern `max_completion_tokens` (works

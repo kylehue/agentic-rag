@@ -26,8 +26,12 @@ from fakes import FakeLLM, build_rag_service, make_tool, tool_call_response
 
 def chunk(chunk_id):
     return RetrievedTextChunk(
-        chunk_id=chunk_id, source_id=chunk_id, origin_source_id=chunk_id,
-        plugin="text", text=f"text of {chunk_id}", score=1.0,
+        chunk_id=chunk_id,
+        source_id=chunk_id,
+        origin_source_id=chunk_id,
+        plugin="text",
+        text=f"text of {chunk_id}",
+        score=1.0,
     )
 
 
@@ -76,6 +80,7 @@ def test_a_stopped_run_leaves_no_unanswered_tool_calls():
                 async def execute(arguments):
                     entered.set()
                     await asyncio.Event().wait()
+
                 return execute
 
         return Slow()
@@ -127,7 +132,9 @@ def test_a_second_ask_on_a_busy_chat_is_refused():
     gate = asyncio.Event()
 
     class Blocking(FakeLLM):
-        async def stream_complete(self, messages, *, tools=None, json_schema=None, options=None):
+        async def stream_complete(
+            self, messages, *, tools=None, json_schema=None, options=None
+        ):
             await gate.wait()
             yield RawDelta(text="done")
 
@@ -202,7 +209,9 @@ def test_a_long_chat_drops_its_oldest_turns():
     for turn in range(100):
         history += [
             HumanMessage(f"question {turn}"),
-            AIMessage(content="", tool_calls=[{"name": "t", "args": {}, "id": f"c{turn}"}]),
+            AIMessage(
+                content="", tool_calls=[{"name": "t", "args": {}, "id": f"c{turn}"}]
+            ),
             ToolMessage(content="x" * 1_000, tool_call_id=f"c{turn}", name="t"),
             AIMessage(content="y" * 3_000),
         ]
@@ -226,7 +235,9 @@ def test_the_latest_turn_is_kept_even_when_it_alone_is_too_big():
         AIMessage(content="old answer"),
         HumanMessage("new"),
         AIMessage(content="", tool_calls=[{"name": "t", "args": {}, "id": "a"}]),
-        ToolMessage(content="z" * (HISTORY_CHAR_BUDGET + 1), tool_call_id="a", name="t"),
+        ToolMessage(
+            content="z" * (HISTORY_CHAR_BUDGET + 1), tool_call_id="a", name="t"
+        ),
     ]
 
     sent = model_messages(history, "prompt")[1:]
@@ -235,7 +246,9 @@ def test_the_latest_turn_is_kept_even_when_it_alone_is_too_big():
 
 
 def test_cut_off_answers_say_so():
-    agent = agent_with(FakeLLM(RawResult(content="Partial", finish_reason="length")), tools=[])
+    agent = agent_with(
+        FakeLLM(RawResult(content="Partial", finish_reason="length")), tools=[]
+    )
     result = asyncio.run(agent.ask("q", chat_id="t"))
     assert result.answer == "Partial" + TRUNCATED_ANSWER_NOTE
 
@@ -243,7 +256,9 @@ def test_cut_off_answers_say_so():
 def test_unparseable_tool_arguments_are_reported_to_the_model():
     calls = []
     executors = {"t": make_tool("t", calls=calls).create_executor(None, None)}
-    output = asyncio.run(execute_tool(executors, "t", {INVALID_ARGUMENTS_KEY: "bad json"}))
+    output = asyncio.run(
+        execute_tool(executors, "t", {INVALID_ARGUMENTS_KEY: "bad json"})
+    )
     assert "not valid JSON" in output
     assert calls == []
 
@@ -271,12 +286,23 @@ def test_openai_provider_fills_missing_call_ids_and_flags_bad_json():
     from app.llm.openai import OpenAIProvider
 
     def chunk_with(delta, finish=None):
-        return SimpleNamespace(choices=[SimpleNamespace(delta=delta, finish_reason=finish)])
+        return SimpleNamespace(
+            choices=[SimpleNamespace(delta=delta, finish_reason=finish)]
+        )
 
     fragments = [
-        chunk_with(SimpleNamespace(content=None, tool_calls=[
-            SimpleNamespace(index=0, id=None, function=SimpleNamespace(name="search", arguments='{"q": ')),
-        ])),
+        chunk_with(
+            SimpleNamespace(
+                content=None,
+                tool_calls=[
+                    SimpleNamespace(
+                        index=0,
+                        id=None,
+                        function=SimpleNamespace(name="search", arguments='{"q": '),
+                    ),
+                ],
+            )
+        ),
         chunk_with(SimpleNamespace(content=None, tool_calls=None), finish="tool_calls"),
     ]
 
@@ -285,6 +311,7 @@ def test_openai_provider_fills_missing_call_ids_and_flags_bad_json():
             async def gen():
                 for item in fragments:
                     yield item
+
             return gen()
 
     provider = OpenAIProvider(api_key="k", model="m", base_url="https://x")
@@ -292,7 +319,9 @@ def test_openai_provider_fills_missing_call_ids_and_flags_bad_json():
     async def create(**kwargs):
         return Stream()
 
-    provider._client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    provider._client = SimpleNamespace(
+        chat=SimpleNamespace(completions=SimpleNamespace(create=create))
+    )
 
     async def collect():
         return [d async for d in provider.stream_complete([])]
@@ -327,7 +356,9 @@ def test_an_exact_repeat_of_a_failed_call_is_not_run_again():
         RawResult(content="Done."),
     )
     agent = agent_with(
-        llm, tools=[make_tool("sql", "Error: no such column: x", calls)], max_tool_rounds=5
+        llm,
+        tools=[make_tool("sql", "Error: no such column: x", calls)],
+        max_tool_rounds=5,
     )
 
     result = asyncio.run(agent.ask("q", chat_id="t"))

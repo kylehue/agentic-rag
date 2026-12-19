@@ -21,9 +21,7 @@ class Document(Base):
     file_content_type = Column(
         String, nullable=False, doc="The file's MIME content type."
     )
-    file_filename = Column(
-        String, nullable=False, doc="The stored (renamed) filename."
-    )
+    file_filename = Column(String, nullable=False, doc="The stored (renamed) filename.")
     file_orig_filename = Column(
         String, nullable=False, doc="The filename the user uploaded."
     )

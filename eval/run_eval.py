@@ -26,7 +26,7 @@ from pathlib import Path
 
 from eval.src import metrics
 from eval.src.judge import judge_answer
-from eval.src.pipeline import SQUAD_CHAT, SPIDER_CHAT, WORK_DIR, Pipeline
+from eval.src.pipeline import SPIDER_CHAT, SQUAD_CHAT, WORK_DIR, Pipeline
 
 RESULTS_DIR = WORK_DIR / "results"
 SQUAD_RESULTS = RESULTS_DIR / "squad.jsonl"
@@ -383,8 +383,8 @@ def _print_summary(name: str, agg: dict) -> None:
         jf = a.get("judge_faithful")
         print(
             f"  answer:    exact_match={a['exact_match']:.3f} f1={a['f1']:.3f} "
-            f"judge_correct={'%.3f' % jc if jc is not None else 'n/a'} "
-            f"judge_faithful={'%.3f' % jf if jf is not None else 'n/a'}"
+            f"judge_correct={f'{jc:.3f}' if jc is not None else 'n/a'} "
+            f"judge_faithful={f'{jf:.3f}' if jf is not None else 'n/a'}"
         )
     if "exact_table_match" in a:
         print(f"  answer:    exact_table_match={a['exact_table_match']:.3f}")
@@ -414,7 +414,7 @@ async def main(
     clear: bool = False,
 ) -> None:
     from eval.src import corpus
-    from eval.src.corpus import GOLDEN_SQUAD, GOLDEN_SPIDER
+    from eval.src.corpus import GOLDEN_SPIDER, GOLDEN_SQUAD
 
     if clear:
         for path in (SQUAD_RESULTS, SPIDER_RESULTS):

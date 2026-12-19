@@ -26,7 +26,7 @@ class SparseRetriever(Retriever):
         )
 
         result = []
-        for i, raw_chunk in enumerate(raw_chunks, 1):
+        for raw_chunk in raw_chunks:
             result.append(
                 RetrievedTextChunk.from_dict(
                     raw_chunk,

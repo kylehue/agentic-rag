@@ -3,15 +3,6 @@ import json
 from types import SimpleNamespace
 
 import pytest
-
-from app.database import CHUNK_TABLE_NAME, DOCUMENT_METADATA_TABLE_NAME
-from app.errors.document import InvalidDocumentError
-from app.models.chunk import RetrievedChunk, RetrievedTextChunk
-from app.plugins.table import TablePlugin
-from app.plugins.text import TextPlugin
-from app.retrievers.base import Retriever
-from app.services.rag import RagService
-
 from fakes import (
     FakeEmbedder,
     FakeFileStorage,
@@ -20,6 +11,14 @@ from fakes import (
     FakeSqlStorage,
     FakeVectorStorage,
 )
+
+from app.database import CHUNK_TABLE_NAME, DOCUMENT_METADATA_TABLE_NAME
+from app.errors.document import InvalidDocumentError
+from app.models.chunk import RetrievedChunk, RetrievedTextChunk
+from app.plugins.table import TablePlugin
+from app.plugins.text import TextPlugin
+from app.retrievers.base import Retriever
+from app.services.rag import RagService
 
 ANALYSIS = {
     "workbook_description": "Regional sales figures.",

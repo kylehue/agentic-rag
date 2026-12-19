@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 from typing import Any
+
 from sqlalchemy import ColumnElement, Table
 
 ConditionBuilder = Callable[[Table], ColumnElement[bool]]

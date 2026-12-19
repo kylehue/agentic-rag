@@ -4,6 +4,7 @@ deletion, the LRU cap, and model validation."""
 import asyncio
 
 import pytest
+from test_profiles import _env, _fake_build_profile
 
 from app.api_schemas.config import PipelineConfig, PipelineConfigUpdate
 from app.core.container import validate_model_names
@@ -14,8 +15,6 @@ from app.database import (
     DOCUMENT_METADATA_TABLE_NAME,
 )
 from app.errors.config import ConfigConflictError, ConfigError
-
-from test_profiles import _env, _fake_build_profile
 
 
 def test_a_failed_rebuild_keeps_the_old_profile(tmp_path):
@@ -173,8 +172,9 @@ def test_model_names_are_validated(tmp_path):
 
 
 def test_text_embedder_is_shared_across_batch_sizes(tmp_path, monkeypatch):
-    import app.core.container as container
     from test_profiles import _make_settings
+
+    import app.core.container as container
 
     loads = []
 
@@ -196,8 +196,9 @@ def test_text_embedder_is_shared_across_batch_sizes(tmp_path, monkeypatch):
 def test_a_slow_model_load_does_not_block_other_models(tmp_path, monkeypatch):
     import threading
 
-    import app.core.container as container
     from test_profiles import _make_settings
+
+    import app.core.container as container
 
     release = threading.Event()
 

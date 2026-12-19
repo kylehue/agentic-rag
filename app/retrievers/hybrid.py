@@ -28,7 +28,7 @@ class HybridRetriever(Retriever):
         # One failing leg (say, the image embedder) degrades the search
         # instead of failing it; if every leg fails, the error surfaces.
         rankings = []
-        for retriever, result in zip(self._retrievers, results):
+        for retriever, result in zip(self._retrievers, results, strict=True):
             if isinstance(result, BaseException):
                 if not isinstance(result, Exception):
                     raise result

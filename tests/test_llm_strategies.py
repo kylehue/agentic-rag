@@ -2,6 +2,7 @@ import asyncio
 import base64
 
 import pytest
+from fakes import FakeLLM
 from google.genai import types
 from pydantic import BaseModel
 
@@ -17,8 +18,6 @@ from app.llm.base import (
 )
 from app.llm.gemini import GeminiProvider, _thought_signature
 from app.llm.openai import OpenAIProvider
-
-from fakes import FakeLLM
 
 SEARCH = ToolSpec(
     name="search",

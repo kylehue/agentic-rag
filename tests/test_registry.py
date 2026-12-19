@@ -2,13 +2,12 @@ import asyncio
 from dataclasses import replace
 
 import pytest
+from fakes import build_runtime, make_context
 
 from app.models.chunk import IngestedTextChunk, RetrievedTextChunk
 from app.plugin.base import Plugin
 from app.plugin.context import RetrievalContext
 from app.plugin.registry import PluginRegistry
-
-from fakes import build_runtime, make_context
 
 
 class NoopPlugin(Plugin):

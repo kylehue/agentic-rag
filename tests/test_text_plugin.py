@@ -5,9 +5,6 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pandas as pd
-
-from app.plugin.registry import PluginRegistry
-
 from fakes import (
     build_runtime,
     make_context,
@@ -17,6 +14,8 @@ from fakes import (
     make_table_element,
     make_text_element,
 )
+
+from app.plugin.registry import PluginRegistry
 from app.plugins import text as text_module
 from app.plugins.text import TextPlugin
 

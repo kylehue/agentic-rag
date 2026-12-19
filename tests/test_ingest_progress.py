@@ -1,6 +1,8 @@
 import asyncio
 import json
 
+from fakes import FakeEmbedder, FakeImageEmbedder, FakeLLM, FakeVectorStorage
+
 from app.ingest.events import ProgressEmitter
 from app.models.ingest import INGEST_TERMINAL
 from app.plugin.context import IngestionFile
@@ -13,8 +15,6 @@ from app.store_file.local import LocalFileStorage
 from app.store_sql.local import LocalSqlStorage
 from app.utils.events import Event, EventBus
 from app.utils.queue import JobQueue
-
-from fakes import FakeEmbedder, FakeImageEmbedder, FakeLLM, FakeVectorStorage
 
 ANALYSIS = {
     "workbook_description": "Regional sales figures.",

@@ -2,6 +2,7 @@ import asyncio
 from dataclasses import replace
 
 import pytest
+from fakes import FakeLLM
 from pydantic import ValidationError
 
 from app.api_schemas.chunk import RetrievedChunkSchema
@@ -11,8 +12,6 @@ from app.plugin.registry import PluginRegistry
 from app.rerankers.base import Reranker
 from app.retrievers.base import Retriever
 from app.services.retrieval import RetrievalService
-
-from fakes import FakeLLM
 
 
 class FakeRetriever(Retriever):

@@ -1,13 +1,13 @@
 import asyncio
 
+from fakes import FakeLLM, build_rag_service
+
 from app.agent_tools import RAG_TOOLSET, EvidenceIndex, RunContext
 from app.agent_tools.mcp import build_mcp_toolsets
 from app.mcp import McpClient
 from app.mcp.models import ToolInfo
 from app.retrievers.base import Retriever
 from app.services.rag_agent import RagAgentService
-
-from fakes import FakeLLM, build_rag_service
 
 
 class NoopRetriever(Retriever):

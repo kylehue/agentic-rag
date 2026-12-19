@@ -4,6 +4,7 @@ questions, citation numbers across turns, and concurrent asks."""
 import asyncio
 
 import pytest
+from fakes import FakeLLM, build_rag_service, make_tool, tool_call_response
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from app.agent.graph import (
@@ -20,8 +21,6 @@ from app.llm.base import INVALID_ARGUMENTS_KEY, RawDelta, RawResult
 from app.models.chunk import RetrievedTextChunk
 from app.retrievers.base import Retriever
 from app.services.rag_agent import RagAgentService
-
-from fakes import FakeLLM, build_rag_service, make_tool, tool_call_response
 
 
 def chunk(chunk_id):

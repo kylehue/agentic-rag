@@ -2,19 +2,19 @@ import asyncio
 from io import BytesIO
 from pathlib import Path
 
-from app.database import CHUNK_TABLE_NAME, DOCUMENT_METADATA_TABLE_NAME
-from app.plugin.registry import PluginRegistry
-from app.retrievers.base import Retriever
-from app.services.ingestion import IngestionService
-from app.store_file.local import LocalFileStorage
-from app.store_sql.local import LocalSqlStorage
-
 from fakes import (
     FakeEmbedder,
     FakeImageEmbedder,
     FakeLLM,
     FakeVectorStorage,
 )
+
+from app.database import CHUNK_TABLE_NAME, DOCUMENT_METADATA_TABLE_NAME
+from app.plugin.registry import PluginRegistry
+from app.retrievers.base import Retriever
+from app.services.ingestion import IngestionService
+from app.store_file.local import LocalFileStorage
+from app.store_sql.local import LocalSqlStorage
 
 DOCUMENTS = DOCUMENT_METADATA_TABLE_NAME
 CHUNKS = CHUNK_TABLE_NAME

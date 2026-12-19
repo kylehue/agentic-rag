@@ -3,6 +3,7 @@ import io
 import json
 
 import pandas as pd
+from fakes import FakeLLM, build_rag_service
 
 from app.agent import execute_tool
 from app.agent_tools import (
@@ -20,8 +21,6 @@ from app.models.content import ImageContent
 from app.retrievers.base import Retriever
 from app.store_file.local import LocalFileStorage
 from app.store_sql.local import LocalSqlStorage
-
-from fakes import FakeLLM, build_rag_service
 
 SALES_CSV = b"region,amount\nnorth,10\nsouth,25\n"
 BIG_CSV = b"n\n1\n2\n3\n4\n5\n6\n"

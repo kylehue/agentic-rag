@@ -10,8 +10,6 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.llm.base import ChatMessage
-
 JUDGE_DIR = Path(__file__).resolve().parents[1] / "data" / "judge"
 
 _JUDGE_PROMPT = """You are grading a retrieval-augmented answer.

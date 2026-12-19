@@ -21,5 +21,9 @@ ignore = [
     "B008", # FastAPI's Depends(...) defaults are the intended pattern
 ]
 
+[tool.ruff.lint.per-file-ignores]
+# The plugin lifecycle hooks are optional: empty defaults are the point.
+"app/plugin/base.py" = ["B027"]
+
 [tool.ruff.lint.isort]
 known-first-party = ["app", "eval"]

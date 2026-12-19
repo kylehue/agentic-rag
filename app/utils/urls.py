@@ -40,7 +40,7 @@ def check_outbound_url(url: str, *, allow_private: bool) -> None:
         addresses = [ipaddress.ip_address(host)]
     except ValueError:
         if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
-            raise UnsafeUrlError(f"URL points at a private host: {url!r}")
+            raise UnsafeUrlError(f"URL points at a private host: {url!r}") from None
         try:
             infos = socket.getaddrinfo(host, None)
         except (socket.gaierror, UnicodeError):

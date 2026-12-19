@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from pathlib import Path
-import re
 from typing import Any
 
 from sqlalchemy import MetaData, Table, delete, event, select, text, update

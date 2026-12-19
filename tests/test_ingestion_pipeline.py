@@ -5,17 +5,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-
-from app.database import CHUNK_TABLE_NAME, DOCUMENT_METADATA_TABLE_NAME, Base
-from app.errors.document import InvalidDocumentError
-from app.models.chunk import IngestedTextChunk
-from app.plugin.base import Plugin
-from app.plugin.registry import PluginRegistry
-from app.plugins import text as text_module
-from app.services.ingestion import IngestionService
-from app.store_file.local import LocalFileStorage
-from app.store_sql.local import LocalSqlStorage
-
 from fakes import (
     FakeEmbedder,
     FakeImageEmbedder,
@@ -25,8 +14,18 @@ from fakes import (
     make_table_element,
     make_text_element,
 )
+
+from app.database import CHUNK_TABLE_NAME, DOCUMENT_METADATA_TABLE_NAME, Base
+from app.errors.document import InvalidDocumentError
+from app.models.chunk import IngestedTextChunk
+from app.plugin.base import Plugin
+from app.plugin.registry import PluginRegistry
+from app.plugins import text as text_module
 from app.plugins.table import TablePlugin
 from app.plugins.text import TextPlugin
+from app.services.ingestion import IngestionService
+from app.store_file.local import LocalFileStorage
+from app.store_sql.local import LocalSqlStorage
 
 ANALYSIS = {
     "workbook_description": "Regional sales figures.",

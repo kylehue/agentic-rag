@@ -85,6 +85,7 @@ class McpServer:
 
     async def _serve(self) -> None:
         import httpx
+
         from mcp import ClientSession
         from mcp.client.sse import sse_client
         from mcp.client.streamable_http import streamable_http_client
@@ -121,7 +122,7 @@ class McpServer:
         self._closing.set()
         try:
             await asyncio.wait_for(task, 5)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             task.cancel()
         except BaseException as exc:  # the connection's own failure
             logger.warning("MCP server %r closed with an error: %s", self._name, exc)

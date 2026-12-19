@@ -28,7 +28,7 @@ from app.api_schemas.config import (
 from app.core.container import Backbone, build_profile
 from app.core.main import create_app
 from app.core.profiles import ProfileRegistry
-from app.database import CHUNK_TABLE_NAME, CHAT_CONFIGS_TABLE_NAME
+from app.database import CHAT_CONFIGS_TABLE_NAME, CHUNK_TABLE_NAME
 from app.errors.config import ConfigConflictError
 from app.services.rag import RagService
 from app.services.rag_agent import RagAgentService

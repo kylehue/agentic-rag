@@ -22,7 +22,7 @@ import json
 import logging
 import time
 from collections import OrderedDict
-from typing import Callable
+from collections.abc import Callable
 
 from app.api_schemas.config import PipelineConfig, PipelineConfigUpdate, collection_name
 from app.core.container import Backbone, Profile

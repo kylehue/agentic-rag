@@ -8,8 +8,8 @@ from app.models.ingest import (
     INGEST_FILE_DONE,
     INGEST_PLUGIN_STATE,
     INGEST_QUEUED,
-    INGEST_STARTED,
     INGEST_STAGE,
+    INGEST_STARTED,
 )
 from app.utils.events import Event, EventBus
 

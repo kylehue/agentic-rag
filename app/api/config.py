@@ -6,9 +6,9 @@ from app.api_schemas.config import (
     PipelineConfigUpdate,
     for_display,
 )
+from app.core.container import Backbone
 from app.core.profiles import ProfileRegistry
 from app.dependencies import get_backbone, get_registry
-from app.core.container import Backbone
 from app.errors.chat import ChatForbiddenError, ChatNotFoundError
 
 router = APIRouter(prefix="/chats", tags=["Chats"])

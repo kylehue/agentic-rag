@@ -1,4 +1,4 @@
-from sqlalchemy import Column, REAL, String, Text
+from sqlalchemy import REAL, Column, String, Text
 
 from app.database.base import Base
 

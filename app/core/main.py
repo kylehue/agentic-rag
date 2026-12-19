@@ -14,14 +14,15 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.auth import LoginThrottle, router as auth_router
+from app.api.auth import LoginThrottle
+from app.api.auth import router as auth_router
 from app.api.chats import router as chats_router
 from app.api.config import router as config_router
 from app.api.health import router as health_router
 from app.api.rag import router as rag_router
 from app.api.rag_agent import router as rag_agent_router
 from app.core.config import settings
-from app.core.container import Backbone, build_profile
+from app.core.container import Backbone
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging
 from app.core.profiles import ProfileRegistry

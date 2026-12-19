@@ -1,10 +1,10 @@
+from app.database.auth_tokens import AuthToken
 from app.database.base import Base
+from app.database.chat_configs import ChatConfig
+from app.database.chats import Chat
 from app.database.chunks import Chunk
 from app.database.documents import Document
-from app.database.chats import Chat
 from app.database.users import User
-from app.database.auth_tokens import AuthToken
-from app.database.chat_configs import ChatConfig
 
 # The tables' names, re-exported for call sites. The literals live in each
 # model's __tablename__; these are stable aliases, not second definitions.

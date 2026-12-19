@@ -41,9 +41,10 @@ from app.api_schemas.config import (
     effective_llm,
     effective_unstructured_api_key,
 )
-from app.core.config import Settings, settings as default_settings
-from app.embedders.clip import ClipImageEmbedder
+from app.core.config import Settings
+from app.core.config import settings as default_settings
 from app.embedders.base import TextEmbedder
+from app.embedders.clip import ClipImageEmbedder
 from app.embedders.fastembed import FastEmbedder
 from app.errors.config import ConfigError
 from app.llm.openai import OpenAIProvider

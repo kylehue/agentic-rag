@@ -65,7 +65,9 @@ class FastReranker(Reranker):
             text_ranking = [
                 chunk
                 for chunk, _ in sorted(
-                    zip(text_chunks, scores), key=lambda pair: pair[1], reverse=True
+                    zip(text_chunks, scores, strict=True),
+                    key=lambda pair: pair[1],
+                    reverse=True,
                 )
             ]
 

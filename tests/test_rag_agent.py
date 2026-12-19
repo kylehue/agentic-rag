@@ -1,17 +1,18 @@
 import asyncio
 
 import pytest
+from fakes import FakeLLM, build_rag_service, drain, make_tool, tool_call_response
 
 from app.agent import AnswerEvent, ToolCallEvent, ToolResultEvent
 from app.agent.graph import BUDGET_EXHAUSTED_ANSWER
 from app.agent_tools import (
+    RAG_TOOLSET,
     AgentToolset,
     EvidenceIndex,
     PerformSqlToDocumentRecordsTool,
     PerformSqlToDocumentTool,
     SearchDocumentTool,
     ValidateChunkAsStructuredDataTool,
-    RAG_TOOLSET,
     flatten_tools,
     render_tool_blocks,
     resolve_citations,
@@ -22,8 +23,6 @@ from app.models.rag import RagAnswer
 from app.models.stream import StreamEvent
 from app.retrievers.base import Retriever
 from app.services.rag_agent import RagAgentService, to_stream_event
-
-from fakes import FakeLLM, build_rag_service, drain, make_tool, tool_call_response
 
 FULL_ANSWER = "The garden plan is in the report."
 
@@ -337,13 +336,13 @@ def test_stop_returns_false_when_nothing_is_running():
 
 
 def test_delete_chat_removes_the_history_and_the_rag_data(tmp_path):
+    from fakes import FakeEmbedder, FakeImageEmbedder, FakeVectorStorage
+    from test_file_management import seed_tree
+
     from app.database import CHUNK_TABLE_NAME, DOCUMENT_METADATA_TABLE_NAME
     from app.services.rag import RagService
     from app.store_file.local import LocalFileStorage
     from app.store_sql.local import LocalSqlStorage
-
-    from fakes import FakeEmbedder, FakeImageEmbedder, FakeVectorStorage
-    from test_file_management import seed_tree
 
     sql_storage = LocalSqlStorage(storage_dir=tmp_path / "sql")
     file_storage = LocalFileStorage(storage_dir=tmp_path / "file")

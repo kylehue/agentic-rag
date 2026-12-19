@@ -125,7 +125,7 @@ async def execute_tool(
         )
     try:
         output = await asyncio.wait_for(executor(arguments), TOOL_TIMEOUT_SECONDS)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         return f"Error in tool '{name}': it did not finish within {TOOL_TIMEOUT_SECONDS:g}s."
     except Exception as exc:
         return f"Error in tool '{name}': {exc}"

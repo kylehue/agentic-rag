@@ -3,11 +3,10 @@
 import asyncio
 
 from httpx import ASGITransport, AsyncClient
+from test_profiles import _fake_build_profile, _make_settings
 
 from app.core.container import Backbone
 from app.core.main import create_app
-
-from test_profiles import _fake_build_profile, _make_settings
 
 
 def run_app(tmp_path, scenario, **settings_overrides):

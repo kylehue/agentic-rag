@@ -33,8 +33,7 @@ from app.services.rag_agent import RagAgentService
 from app.store_file.local import LocalFileStorage
 from app.store_sql.local import LocalSqlStorage
 from app.store_vector.local import LocalVectorStorage
-
-from eval.src.corpus import CORPUS_SQUAD_DIR, CORPUS_SPIDER_DIR
+from eval.src.corpus import CORPUS_SPIDER_DIR, CORPUS_SQUAD_DIR
 
 WORK_DIR = Path(__file__).resolve().parents[1] / "data" / "work"
 MAPPING_PATH = WORK_DIR / "mapping.json"

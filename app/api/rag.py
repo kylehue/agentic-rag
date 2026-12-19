@@ -282,7 +282,7 @@ async def get_file_content(
             document["file_path"]
         )
     except FileNotFoundError:
-        raise HTTPException(status_code=404, detail="File not found.")
+        raise HTTPException(status_code=404, detail="File not found.") from None
     media_type = document["file_content_type"] or "application/octet-stream"
     if media_type.startswith(_ACTIVE_CONTENT_TYPES):
         media_type = "text/plain; charset=utf-8"

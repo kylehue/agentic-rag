@@ -1,6 +1,7 @@
 import asyncio
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 import chromadb
 
@@ -107,7 +108,7 @@ class LocalVectorStorage(VectorStorage):
                 chunk_id=chunk_id,
                 score=1 - distance,  # in cosine similarity, lower is better
             )
-            for chunk_id, distance in zip(ids, distances)
+            for chunk_id, distance in zip(ids, distances, strict=True)
         ]
 
     async def delete(self, ids: Sequence[str]) -> None:

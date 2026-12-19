@@ -302,8 +302,8 @@ async function onSave(): Promise<void> {
                             data-testid="cfg-img-desc-row"
                         >
                             <input
-                                type="checkbox"
                                 v-model="form.imageUseLlmDescription"
+                                type="checkbox"
                                 data-testid="cfg-img-desc"
                                 class="h-4 w-4 rounded border-input accent-primary"
                             />

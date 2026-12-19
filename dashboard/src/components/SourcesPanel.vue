@@ -98,8 +98,8 @@ async function onIngestSave(): Promise<void> {
                 <IngestRow
                     v-for="row in ingestRows"
                     :key="row.jobId"
-                    @dismiss="store.dismissIngest(row.jobId)"
                     :row="row"
+                    @dismiss="store.dismissIngest(row.jobId)"
                 />
             </section>
 
@@ -116,8 +116,8 @@ async function onIngestSave(): Promise<void> {
                     No files yet.
                 </p>
                 <FileRow
-                    v-else
                     v-for="file in store.activeChatFiles"
+                    v-else
                     :key="file.source_id"
                     :file="file"
                 />

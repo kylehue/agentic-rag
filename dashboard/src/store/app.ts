@@ -724,7 +724,7 @@ export const useAppStore = defineStore("app", () => {
     async function recoverDraft(): Promise<void> {
         const raw = safeGet(PERSISTED.draft);
         if (!raw) return;
-        let draft: { question: string; chatId: string | null } | null = null;
+        let draft: { question: string; chatId: string | null } | null;
         try {
             draft = JSON.parse(raw) as {
                 question: string;

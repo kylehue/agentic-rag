@@ -28,12 +28,12 @@ const items = computed(() =>
         <template v-for="item of items" :key="item.id">
             <!-- Closed (by timeout or the X) means gone from the list too. -->
             <Toast
-                @update:open="(open: boolean) => !open && dismiss(item.id)"
                 :class="
                     item.destructive
                         ? 'border-destructive/50 bg-destructive/10 text-destructive'
                         : ''
                 "
+                @update:open="(open: boolean) => !open && dismiss(item.id)"
             >
                 <div class="flex w-full items-start gap-3">
                     <X

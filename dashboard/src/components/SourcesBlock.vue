@@ -3,7 +3,7 @@ import { useAppStore, type AssistantTurn } from "@/store/app";
 import type { CitationEntry } from "@/lib/citations";
 import { shortId } from "@/lib/format";
 
-const props = defineProps<{
+defineProps<{
     turn: AssistantTurn;
 }>();
 
